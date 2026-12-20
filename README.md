@@ -19,46 +19,75 @@ RCNP Grand Raiden（GR）向けの C++17 データ変換・物理解析ツール
                    └──────▶ C++17 API（.root なしで直接解析）
 ```
 
-## ビルド方法
+## インストールガイド
 
-C++17 コンパイラと `libzstd-dev` が必要です。ROOT と ZeroMQ は導入されていれば自動で有効になります（既定 `AUTO`）。
+### 1. 必要な環境・パッケージ
+
+- **必須**：C++17 コンパイラ（GCC 9+ / Clang 10+）、CMake 3.20 以降、`Zstandard` 開発ライブラリ（`libzstd`）
+- **任意**（導入済みなら自動で有効化）：
+  - 統一 `.root` 出力・`eval`：CERN ROOT（6.20 以降、Zstd 対応）
+  - 軽量オンライン監視：ZeroMQ（`libzmq`）
+  - Artemis 互換出力・Artemis オンライン監視：Artemis（`TARTSYS` 環境変数、`arthist`・ROOT `RHTTP`・`redis-cli`）
+
+Ubuntu / Debian での導入例：
 
 ```bash
-# 標準ビルド（ROOT・ZeroMQ は導入済みなら自動有効）
+# 最小構成（.grd / .bld / xt / C++17 API）
+sudo apt-get update
+sudo apt-get install -y build-essential cmake libzstd-dev
+
+# 軽量オンライン監視も使う場合
+sudo apt-get install -y libzmq3-dev
+```
+
+### 2. 取得・ビルド・インストール
+
+```bash
+git clone https://github.com/kemusigakowai/gr-decode.git
+cd gr-decode
+
+# 標準ビルド（ROOT・ZeroMQ は導入済みなら自動で有効）
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+cmake --build build -j4
 ctest --test-dir build --output-on-failure
 
-# Artemis オンラインモニターを含むフル構成のビルド＆インストール
+# 任意のディレクトリへインストール（bin/・lib/・include/・share/ が自動生成されます）
+cmake --install build --prefix "$HOME/.local/gr-decode"
+```
+
+- **最小構成（ROOT・ZeroMQ なし）**：`-DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF`
+- **Artemis 互換ツール・オンラインモニターを含むフル構成**（`ROOTSYS`・`TARTSYS` を設定した状態で実行）：
+
+```bash
 cmake -S . -B build \
   -DCMAKE_BUILD_TYPE=Release \
   -DGR_ENABLE_ROOT=ON \
   -DGR_ENABLE_ONLINE=ON \
   -DGR_ENABLE_ARTEMIS=ON
-cmake --build build -j
-cmake --install build --prefix ./install
-source ./install/bin/thisgrdecode.sh
+cmake --build build -j2
+ctest --test-dir build --output-on-failure
+cmake --install build --prefix "$HOME/.local/gr-decode"
 ```
 
-- 最小構成（ROOT・ZeroMQ なし）：`-DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF`
-- インストール後に `source ./install/bin/thisgrdecode.sh` を実行すると、同梱の E616 既定校正（`calib/e616/`）が自動的にフォールバック参照されます（`--calib`・`GR_CALIB`・`./calib.conf`・`gr-decode config set-calib` で上書き可能）。
-- 構成別の依存関係と CMake 検出条件の詳細は [`docs/index.html#build`](docs/index.html#build) を参照してください。
+> メモリが 8 GB 以下の環境（WSL など）で ROOT / Artemis 有効ビルドを行う場合は、`-j2`〜`-j4` 程度に並列数を抑えると安全です。構成別の依存関係と CMake 検出条件の詳細は [`docs/index.html#build`](docs/index.html#build) を参照してください。
 
-## 配布先での環境設定
+### 3. 環境の有効化と動作確認
 
-インストールしたディレクトリを丸ごと配置します。新しい Bash では次を実行してください。セットアップはスクリプト自身の場所を基準に動作し、作業ディレクトリは変えません。
+インストール先の `bin/thisgrdecode.sh` を Bash で読み込みます（毎回自動で有効にしたい場合は `~/.bashrc` に同じ 1 行を追記してください）。
 
 ```bash
-source /path/to/install/bin/thisgrdecode.sh
+source "$HOME/.local/gr-decode/bin/thisgrdecode.sh"
+
+# 動作確認
 gr-decode --version
+gr-decode config
 # Artemis 対応版の場合
 gr-decode-artemis --help
 ```
 
-- `GR_DECODE_PREFIX` はインストール先、`GR_DECODE_DATADIR` はプロファイルと設定例の配置先です。実行ファイル、ライブラリ、CMake パッケージの検索パスを設定します。再度 source しても同じパスは重複しません。
-- ROOT、Artemis、ZeroMQ などの外部依存は配布先でも必要です。対応する版の `ROOTSYS` と `TARTSYS` を設定してから読み込んでください。ほかのライブラリが標準の検索先にない場合は `GR_DECODE_LIBRARY_PATH` にディレクトリをコロン区切りで指定できます。
-- 任意のユーザー設定は `${XDG_CONFIG_HOME:-$HOME/.config}/gr-decode/environment` に `名前=絶対パス` を1行ずつ記載します。詳細は [環境変数一覧](docs/guide-config.html#env-vars) を参照してください。実験用の校正・ヒストグラム定義は利用者が用意します。
-- 配布用に再配置する場合は CMake のインストール先のサブディレクトリを相対指定し、`cmake --install` の出力だけをコピーします。ビルド用キャッシュや個人の設定ファイルは含めません。
+- `source bin/thisgrdecode.sh` により、`PATH`・共有ライブラリ・CMake パッケージ検索パスおよび `GR_DECODE_PREFIX` / `GR_DECODE_DATADIR` が設定されます（再読み込みしてもパスは重複しません）。
+- **同梱の E616 既定校正**：`calib/e616/` が `$GR_DECODE_DATADIR/calib/e616` にインストールされ、`--calib`・`GR_CALIB`・`./calib.conf`・`gr-decode config set-calib` のいずれも未指定のときに既定校正（`source: bundled`）として自動参照されます。
+- **別ディレクトリ・別マシンへの再配置**：`cmake --install` で出力したディレクトリ一式をそのままコピーし、移動先の `bin/thisgrdecode.sh` を `source` するだけで動作します（外部の ROOT・Artemis・ZeroMQ は移動先でも必要です。標準外のライブラリパスは `GR_DECODE_LIBRARY_PATH` や `~/.config/gr-decode/environment` で指定できます）。
 
 ## クイックスタート
 

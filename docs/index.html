@@ -260,18 +260,26 @@ gr-decode eval run8027.root --auto-corr --holdout --plot res8027.pdf</code></pre
                 </table>
             </div>
 
-            <h3>フル構成のビルドとインストール例</h3>
-            <pre class="sourceCode bash"><code class="sourceCode bash">cmake -S . -B build \
+            <h3>取得・ビルド・インストール手順</h3>
+            <pre class="sourceCode bash"><code class="sourceCode bash">git clone https://github.com/kemusigakowai/gr-decode.git
+cd gr-decode
+
+<span class="co"># フル構成（ROOT・ZeroMQ・Artemis すべて有効。最小構成は -DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF）</span>
+cmake -S . -B build \
   -DCMAKE_BUILD_TYPE=Release \
   -DGR_ENABLE_ROOT=ON \
   -DGR_ENABLE_ONLINE=ON \
   -DGR_ENABLE_ARTEMIS=ON
 
-cmake --build build -j
-cmake --install build --prefix ./install
-source ./install/bin/thisgrdecode.sh
-gr-decode --version</code></pre>
-            <p>インストール先を移動するときは <code>bin</code>、<code>lib</code>、<code>include</code>、<code>share</code> を含むディレクトリをまとめてコピーしてください。移動後の Bash で <code>source /path/to/install/bin/thisgrdecode.sh</code> を実行します。外部ライブラリは配布先でも必要です。<a href="guide-config.html#env-vars">依存ライブラリと個人設定</a>を確認してください。</p>
+cmake --build build -j2
+ctest --test-dir build --output-on-failure
+cmake --install build --prefix "$HOME/.local/gr-decode"
+
+<span class="co"># シェル環境を有効化（~/.bashrc に追記すると毎回自動有効）</span>
+source "$HOME/.local/gr-decode/bin/thisgrdecode.sh"
+gr-decode --version
+gr-decode config</code></pre>
+            <p><code>cmake --install</code> を実行すると <code>bin/</code>（<code>gr-decode</code>・<code>thisgrdecode.sh</code>・Artemis 有効時は <code>gr-decode-artemis</code> / <code>gr-decode-artemis-online</code>）、<code>lib/</code>、<code>include/</code>、<code>share/gr-decode/</code>（同梱の E616 既定校正 <code>calib/e616/</code>・プロファイル類）が自動生成されます。インストール先を移動するときはディレクトリごとコピーし、移動先の <code>bin/thisgrdecode.sh</code> を <code>source</code> してください（外部ライブラリは配布先でも必要です。<a href="guide-config.html#env-vars">環境変数一覧</a>も参照）。</p>
             <p class="note"><strong>一部の実行ファイルが生成されない場合の条件と確認方法</strong>：<code>GR_ENABLE_ARTEMIS=ON</code> であっても、<code>GR_ONLINE_ACTIVE</code>（ZeroMQ）、<code>ROOT::RHTTP</code>、<code>$TARTSYS/lib/libarthist</code>、<code>$TARTSYS/include/TTreeProjection.h</code> のいずれかが欠けている場合はエラーにはならず、<code>gr-decode-artemis</code> のみがビルドされて <code>gr-decode-artemis-online</code> は生成されません（また <code>gr-decode online</code> からの自動起動連携は Linux 専用です）。ビルド後に <code>ls build/tools/artemis/gr-decode-artemis-online</code>（インストール後は <code>install/bin/gr-decode-artemis-online</code> と <code>install/share/gr-decode/discover.sh</code>）が存在するか確認してください。</p>
         </section>
     </main>

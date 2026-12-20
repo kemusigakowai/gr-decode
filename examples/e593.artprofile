@@ -1,0 +1,29 @@
+# Artemis branch-name profile for gr-decode-artemis.
+# Standard TVDCTrackingProcessor, z=0 mm, slopes. Remove optional rows to omit.
+tree tree
+header eventheader
+tracks vdc_gr
+hit.x1 vdc_gr_x1
+hit.u1 vdc_gr_u1
+hit.x2 vdc_gr_x2
+hit.u2 vdc_gr_u2
+cluster.x1 vdc_gr_clust_x1
+cluster.u1 vdc_gr_clust_u1
+cluster.x2 vdc_gr_clust_x2
+cluster.u2 vdc_gr_clust_u2
+vdc vdc_gr_cal
+straight pla_gr_str_cal
+attenuated pla_gr_att_cal
+rf rf
+straight.1L pla_gr_str_1l
+straight.1R pla_gr_str_1r
+straight.2L pla_gr_str_2l
+straight.2R pla_gr_str_2r
+straight.3L pla_gr_str_3l
+straight.3R pla_gr_str_3r
+attenuated.1L pla_gr_att_1l
+attenuated.1R pla_gr_att_1r
+attenuated.2L pla_gr_att_2l
+attenuated.2R pla_gr_att_2r
+attenuated.3L pla_gr_att_3l
+attenuated.3R pla_gr_att_3r

@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Source this file in Bash. All package paths are relative to its installed location.
+if [ -z "${BASH_VERSION:-}" ]; then
+    echo 'thisgrdecode.sh requires Bash' >&2
+    return 1 2>/dev/null || exit 1
+fi
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    echo 'Run: source /path/to/bin/thisgrdecode.sh' >&2
+    exit 1
+fi
+
+_gr_decode_prepend() {
+    local key=$1 dir=$2 part result
+    local -a parts
+    [[ -d $dir ]] || return 0
+    result=$dir
+    IFS=: read -r -a parts <<< "${!key-}"
+    for part in "${parts[@]}"; do
+        if [[ -n $part && $part != "$dir" ]]; then result+=":$part"; fi
+    done
+    export "$key=$result"
+}
+
+_gr_decode_setup() {
+    local script bindir prefix cfg key value dir i loader=LD_LIBRARY_PATH
+    local -a extra
+    script=$(realpath -- "${BASH_SOURCE[0]}") || return 1
+    bindir=${script%/*}
+    prefix=$(cd -P -- "$bindir/"'@GR_PREFIX_FROM_BIN@' && pwd -P) || return 1
+    if [[ $bindir == *:* ]]; then
+        echo "Invalid gr-decode prefix: $prefix" >&2
+        return 1
+    fi
+
+    # Optional per-user defaults. No shell code, expansion or command substitution.
+    cfg=${XDG_CONFIG_HOME:-${HOME:+$HOME/.config}}
+    if [[ -n $cfg && -f $cfg/gr-decode/environment && -r $cfg/gr-decode/environment ]]; then
+        while IFS='=' read -r key value || [[ -n $key ]]; do
+            case "$key" in
+                GR_DECODE_ROOTSYS|TARTSYS|GR_DECODE_LIBRARY_PATH|ART_WORKDIR|GR_E593_CALIB|REDIS_CLI)
+                    if [[ -z ${!key-} && $value == /* ]]; then export "$key=${value%$'\r'}"; fi ;;
+            esac
+        done < "$cfg/gr-decode/environment"
+    fi
+
+    export GR_DECODE_PREFIX="$prefix"
+    export GR_DECODE_DATADIR="$prefix/"'@GR_DATA_FROM_PREFIX@'
+    if [[ ${OSTYPE:-} == darwin* ]]; then loader=DYLD_LIBRARY_PATH; fi
+    IFS=: read -r -a extra <<< "${GR_DECODE_LIBRARY_PATH:-}"
+    for ((i=${#extra[@]}-1; i>=0; --i)); do
+        dir=${extra[i]}
+        if [[ $dir == /* ]]; then _gr_decode_prepend "$loader" "$dir"; fi
+    done
+    if [[ '@GR_ROOT_ACTIVE@' == TRUE ]]; then
+        if [[ -n ${GR_DECODE_ROOTSYS:-} ]]; then export ROOTSYS="$GR_DECODE_ROOTSYS"; fi
+        if [[ -n ${ROOTSYS:-} ]]; then
+            _gr_decode_prepend PATH "$ROOTSYS/bin"
+            _gr_decode_prepend "$loader" "$ROOTSYS/lib64"
+            _gr_decode_prepend "$loader" "$ROOTSYS/lib"
+        fi
+    fi
+    if [[ '@GR_ARTEMIS_ACTIVE@' == TRUE && -n ${TARTSYS:-} ]]; then
+        _gr_decode_prepend "$loader" "$TARTSYS/lib64"
+        _gr_decode_prepend "$loader" "$TARTSYS/lib"
+        _gr_decode_prepend ROOT_INCLUDE_PATH "$TARTSYS/include"
+    fi
+    _gr_decode_prepend "$loader" "$prefix/"'@GR_LIB_FROM_PREFIX@'
+    _gr_decode_prepend CMAKE_PREFIX_PATH "$prefix"
+    _gr_decode_prepend PATH "$bindir"
+}
+
+if _gr_decode_setup; then
+    unset -f _gr_decode_setup _gr_decode_prepend
+else
+    unset -f _gr_decode_setup _gr_decode_prepend
+    return 1
+fi

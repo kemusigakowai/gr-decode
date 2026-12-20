@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="gr-decode Layer 2 API リファレンス：.dat / .grraw / .grd 読込・EventBuilder・GrdWriter">
+    <title>Layer 2: 入力・.grd API | gr-decode マニュアル</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">本文へ移動</a>
+
+<header class="site-header sticky-header">
+    <a class="brand" href="../index.html">gr-decode マニュアル</a>
+    <nav aria-label="マニュアル一覧">
+        <a href="../index.html">はじめに</a>
+        <a href="../guide-cli.html">コマンド</a>
+        <a href="../guide-config.html">設定（calib.conf）</a>
+        <a href="../guide-outputs.html">ROOT 出力</a>
+        <a href="../guide-online.html">オンライン監視</a>
+        <a href="index.html" aria-current="page">C++17 API</a>
+    </nav>
+</header>
+
+<div class="layout">
+    <aside class="sidebar">
+        <nav class="page-toc" aria-label="API リファレンス一覧">
+            <strong>API リファレンス</strong>
+            <ul>
+                <li><a href="index.html">概要・組み込み方法</a></li>
+                <li><a href="calib.html">Layer 1: 設定・校正</a></li>
+                <li><a href="io.html" aria-current="page">Layer 2: 入力・.grd</a></li>
+                <li><a href="physics.html">Layer 3: 物理解析・BLD</a></li>
+            </ul>
+        </nav>
+    </aside>
+
+    <main id="main" tabindex="-1">
+        <p class="breadcrumb"><a href="../index.html">gr-decode</a> &gt; <a href="index.html">C++17 API</a> &gt; Layer 2: 入力・.grd</p>
+        <h1>Layer 2: 入力・イベント構築・<code>.grd</code> API</h1>
+        <p class="lead">NestDAQ 生データ（<code>.dat</code>・<code>.grraw</code>）と中間形式（<code>.grd</code>）を統一的に読み出し、任意のバイトストリームからイベントを構築・保存します。</p>
+
+        <section id="streaming">
+            <h2>ファイル読み込み（<code>&lt;gr/storage.hpp&gt;</code>）</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>関数シグネチャ</th><th>動作</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><code>DecodedRun stream_event_batches(path, on_batch, builder_opts = {}, batch_size = 2048, allow_recovery = false)</code></td>
+                            <td><code>.dat</code>・<code>.grraw</code>・<code>.grd</code> を自動判別し、マイクロバッチ（<code>EventBatch&amp;</code>）単位で <code>on_batch</code> を同期呼び出しします。生データに切り出し設定を反映したいときは <code>gr::slicing_options(cfg.calib)</code> を渡します。</td>
+                        </tr>
+                        <tr>
+                            <td><code>DecodedRun for_each_raw_event(path, visit, builder_opts = {}, batch_size = 2048)</code></td>
+                            <td>1 イベントずつ生ヒット（<code>RawHit</code>）や観測基板情報を受け取ります（校正不要）。</td>
+                        </tr>
+                        <tr>
+                            <td><code>GrdMetadata inspect_grd_file(path, allow_recovery = false)</code></td>
+                            <td><code>.grd</code> のヘッダと末尾索引だけを読み、Run 番号・イベント数・切り出し条件・完全性を返します。</td>
+                        </tr>
+                        <tr>
+                            <td><code>GrdMetadata verify_grd_file(path)</code></td>
+                            <td>全チャンクを展開して IEEE 802.3 CRC32・列長・イベント数を検証します。</td>
+                        </tr>
+                        <tr>
+                            <td><code>void set_grd_jobs(unsigned jobs)</code></td>
+                            <td>呼び出し元スレッドの <code>.grd</code> チャンク並列ワーカー数（<code>1..8</code>、既定 <code>1</code>）を設定します（<code>gr::core</code> リンク時に有効）。</td>
+                        </tr>
+                        <tr>
+                            <td><code>bool is_grd_file(const fs::path&amp; path)</code></td>
+                            <td>先頭マジックバイトから <code>GRD1</code> コンテナかどうかを判定します。</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="writer">
+            <h2><code>.grd</code> 書き出し・切り出し・安全なファイル保存</h2>
+            <ul>
+                <li><code>write_grd_from_nestdaq(in_path, out_grd, builder_opts, write_opts)</code>：<code>.dat</code> / <code>.grraw</code> を <code>.grd</code> へストリーミング変換します。</li>
+                <li><code>extract_grd_by_hbf(in_grd, out_grd, hbf_id, write_opts)</code>：指定した HBF 番号だけを切り出して新しい <code>.grd</code> を作ります。</li>
+                <li><code>GrdWriter</code>：自前で構築した <code>EventBatch</code> を逐次 <code>write_batch()</code> して <code>finalize()</code> で原子的に保存します。</li>
+                <li><code>AtomicOutputFile</code>：出力先ディレクトリに一時ファイルを作り、完了時に <code>commit()</code> で置換する安全なファイルラッパー（入力と同一ファイルやシンボリックリンク先への上書きを拒否）。</li>
+            </ul>
+        </section>
+
+        <section id="builder">
+            <h2>生バイト列からのイベント構築（<code>&lt;gr/event_builder.hpp&gt;</code>）</h2>
+            <p>ZeroMQ やソケットなど任意のバイト境界で届く NestDAQ ストリームを直接デコードする場合は <code>gr::EventBuilder</code> を使います（同梱の <code>examples/stream.cpp</code> も参照）。</p>
+            <pre class="sourceCode cpp"><code class="sourceCode cpp"><span class="kw">#include</span> &lt;gr/decode.hpp&gt;
+
+gr::EventBuilder builder(gr::slicing_options(cfg.calib));
+gr::EventBatch batch;
+while (has_more_bytes()) {
+    batch.clear_keep_capacity();
+    builder.feed_bytes(next_chunk(), batch);
+    if (batch.num_events() &gt; 0) { <span class="co">/* batch を処理 */</span> }
+}
+batch.clear_keep_capacity();
+builder.finish(batch); <span class="co">// 末尾および HBF 整列バッファの残りを排出</span></code></pre>
+        </section>
+    </main>
+</div>
+
+<footer class="site-footer">gr-decode C++17 API リファレンス（v2.0.0）</footer>
+</body>
+</html>

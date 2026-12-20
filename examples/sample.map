@@ -1,0 +1,33 @@
+# Generic 4-column gr.map example (0-based wire numbering).
+# Columns: detector   element   fem_geo   channel
+
+# VDC X1 (0..191)
+vdc.x1      0-63      0x101     0-63
+vdc.x1      64-127    0x102     0-63
+vdc.x1      128-191   0x103     0-63
+
+# VDC U1 (0..207)
+vdc.u1      0-63      0x104     0-63
+vdc.u1      64-127    0x105     0-63
+vdc.u1      128-207   0x106     0-79
+
+# VDC X2 (0..191)
+vdc.x2      0-63      0x107     0-63
+vdc.x2      64-127    0x108     0-63
+vdc.x2      128-191   0x109     0-63
+
+# VDC U2 (0..207)
+vdc.u2      0-63      0x10a     0-63
+vdc.u2      64-127    0x10b     0-63
+vdc.u2      128-207   0x10c     0-79
+
+# Scintillator plastics (straight & attenuated, L/R pairs)
+pla_str.ps1 L-R       0x110     0-1
+pla_str.ps2 L-R       0x110     2-3
+pla_str.ps3 L-R       0x110     4-5
+pla_att.ps1 L-R       0x110     32-33
+pla_att.ps2 L-R       0x110     34-35
+pla_att.ps3 L-R       0x110     36-37
+
+# Cyclotron RF timing
+rf          0         0x110     63

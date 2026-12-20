@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="gr-decode Layer 1 API リファレンス：calib.conf・gr.map・ジオメトリ・校正テーブル読み込み">
+    <title>Layer 1: 設定・校正 API | gr-decode マニュアル</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">本文へ移動</a>
+
+<header class="site-header sticky-header">
+    <a class="brand" href="../index.html">gr-decode マニュアル</a>
+    <nav aria-label="マニュアル一覧">
+        <a href="../index.html">はじめに</a>
+        <a href="../guide-cli.html">コマンド</a>
+        <a href="../guide-config.html">設定（calib.conf）</a>
+        <a href="../guide-outputs.html">ROOT 出力</a>
+        <a href="../guide-online.html">オンライン監視</a>
+        <a href="index.html" aria-current="page">C++17 API</a>
+    </nav>
+</header>
+
+<div class="layout">
+    <aside class="sidebar">
+        <nav class="page-toc" aria-label="API リファレンス一覧">
+            <strong>API リファレンス</strong>
+            <ul>
+                <li><a href="index.html">概要・組み込み方法</a></li>
+                <li><a href="calib.html" aria-current="page">Layer 1: 設定・校正</a></li>
+                <li><a href="io.html">Layer 2: 入力・.grd</a></li>
+                <li><a href="physics.html">Layer 3: 物理解析・BLD</a></li>
+            </ul>
+        </nav>
+    </aside>
+
+    <main id="main" tabindex="-1">
+        <p class="breadcrumb"><a href="../index.html">gr-decode</a> &gt; <a href="index.html">C++17 API</a> &gt; Layer 1: 設定・校正</p>
+        <h1>Layer 1: 設定・校正 API（<code>&lt;gr/calib.hpp&gt;</code>）</h1>
+        <p class="lead"><code>calib.conf</code>・配線表（<code>gr.map</code>）・時刻校正・X–t 表・検出器ジオメトリの読み込みと、CLI と同じ校正パス自動解決を提供します。</p>
+
+        <section id="functions">
+            <h2>主な関数</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>関数シグネチャ</th><th>動作</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><code>CalibConfig load_calib(const fs::path&amp; path)</code></td>
+                            <td><code>[detector]</code> の <code>vdc_id_offsets</code> が必要です。校正ディレクトリまたは <code>.conf</code> ファイルを読み込み、<code>DetectorCalib</code>・<code>PipelineOptions</code>・SHA-256 証明情報をまとめた <code>CalibConfig</code> を返します。</td>
+                        </tr>
+                        <tr>
+                            <td><code>DetectorCalib apply_xt_dir_to_calib(const DetectorCalib&amp; base, const fs::path&amp; xt_dir)</code></td>
+                            <td>読み込み済みの校正に対し、<code>xt_dir</code> 内の <code>x1.dat</code>〜<code>u2.dat</code> だけを差し替えたコピーを返します。</td>
+                        </tr>
+                        <tr>
+                            <td><code>ResolvedCalibPath resolve_calib_path(const fs::path&amp; cli_path = {})</code></td>
+                            <td><code>cli_path</code> → 環境変数 <code>GR_CALIB</code> → <code>./calib.conf</code> → ユーザー既定設定の順で校正パスを解決します。</td>
+                        </tr>
+                        <tr>
+                            <td><code>GrGeometry build_gr_geometry_from_yaml(const fs::path&amp; geom, const fs::path&amp; plane)</code></td>
+                            <td><code>geometry.yaml</code> と <code>plane.yaml</code> を読み込みます。<code>plane.yaml</code> の 1 始まり <code>center</code> は 0 始まり <code>center_wire = center - 1.0</code> へ変換されます。</td>
+                        </tr>
+                        <tr>
+                            <td><code>void validate_pipeline_dependencies(const PipelineOptions&amp; opts)</code></td>
+                            <td>段階フラグ（mapping / time / drift / clustering / tracking）の依存関係に矛盾がないか検証し、不正なら <code>std::invalid_argument</code> を送出します。</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="types">
+            <h2>主なデータ型</h2>
+            <ul>
+                <li><code>CalibConfig</code>：<code>DetectorCalib calib</code>、<code>PipelineOptions pipeline_opts</code>、<code>fs::path resolved_calib_dir</code>、<code>fs::path resolved_conf_path</code>。</li>
+                <li><code>DetectorCalib</code>：
+                    <ul>
+                        <li><code>plane_wire_starts</code> は <code>[detector]</code> の <code>vdc_id_offsets</code> から読み込みます。C++ で校正情報を手動構築する場合も、時間校正や BLD1 出力の前に <code>calib.plane_wire_starts = {0, 192, 400, 592};</code> と明示してください。</li>
+                        <li><code>lookup_channel(std::uint32_t fem_id, std::uint16_t channel) const noexcept</code> → <code>const ChannelMapEntry*</code>（論理グループ・0 始まり ID を O(1) で取得）</li>
+                        <li><code>lookup_exact_fem_slot(std::uint32_t fem_id) const noexcept</code> → 登録 FEM のインデックス（未登録は <code>-1</code>）</li>
+                        <li><code>drift_tables[4]</code>（<code>DriftTable</code>：<code>time_ns</code>・<code>length_cm</code>・O(1) 補間用 <code>upper_index(dt)</code>）</li>
+                        <li><code>geometry</code>（<code>GrGeometry</code>：<code>valid</code> [未ロード時は <code>false</code>]、<code>beam_tilt_deg</code>、<code>planes[4]</code> の 0 始まり <code>center_wire</code>・<code>pitch_mm</code>・<code>offset_mm</code>・<code>z_mm</code>・<code>cos_angle</code>・<code>sin_angle</code>、4×4 逆行列 <code>inv_matrix</code>）</li>
+                        <li><code>kinematics</code>（<code>KinematicsConfig</code>：<code>focal_dispersion_mm_per_pct</code> [既定 <code>218.51</code>、負値可]、<code>central_momentum_mev_c</code>、<code>particle_mass_mev</code>）</li>
+                        <li>タイミング設定：<code>pl_ref_left_id</code>・<code>pl_ref_right_id</code>・<code>pl_coincidence_ns</code>・<code>vdc_dt_min_ns</code>・<code>vdc_dt_max_ns</code>・<code>bld_vdc_offset_ns</code>・<code>hbf_order</code>・<code>full_hbf</code>・<code>full_hw_trigger</code>・<code>rf_enabled</code></li>
+                    </ul>
+                </li>
+                <li><code>PipelineOptions</code>：段階制御フラグ（<code>enable_mapping</code>〜<code>enable_spectrum</code>）、クラスタ・飛跡条件、ゲート（<code>thx_min_deg</code>・<code>thx_max_deg</code>・<code>y_proj_z_mm</code>・<code>y_min_mm</code>・<code>y_max_mm</code>）、<code>kev_per_mm</code>、<code>save_detail</code>（<code>SaveDetail::Summary | Tracks | Full</code>）、<code>hist</code>（<code>HistConfig</code>）、<code>allow_run_mismatch</code>。</li>
+            </ul>
+        </section>
+    </main>
+</div>
+
+<footer class="site-footer">gr-decode C++17 API リファレンス（v2.0.0）</footer>
+</body>
+</html>

@@ -1,0 +1,41 @@
+# Full 37-branch Artemis branch-name profile for E616 (gr-decode-artemis).
+# Matches the standard Artemis E616 TTree schema (37 branches in canonical order).
+# Note: if your calib.conf sets [analysis] rf = false, remove the rf.raw and rf rows.
+tree tree
+header eventheader
+straight.raw pla_gr_str_raw
+straight pla_gr_str_cal
+straight.1L pla_gr_str_1l
+straight.1R pla_gr_str_1r
+straight.2L pla_gr_str_2l
+straight.2R pla_gr_str_2r
+straight.3L pla_gr_str_3l
+straight.3R pla_gr_str_3r
+straight.1 pla_gr_str_1
+straight.2 pla_gr_str_2
+straight.3 pla_gr_str_3
+attenuated.raw pla_gr_att_raw
+attenuated pla_gr_att_cal
+attenuated.1L pla_gr_att_1l
+attenuated.1R pla_gr_att_1r
+attenuated.2L pla_gr_att_2l
+attenuated.2R pla_gr_att_2r
+attenuated.3L pla_gr_att_3l
+attenuated.3R pla_gr_att_3r
+attenuated.1 pla_gr_att_1
+attenuated.2 pla_gr_att_2
+attenuated.3 pla_gr_att_3
+vdc.raw vdc_gr_raw
+vdc vdc_gr_cal
+vdc.dt vdc_gr_dt
+hit.x1 vdc_gr_x1
+hit.u1 vdc_gr_u1
+hit.x2 vdc_gr_x2
+hit.u2 vdc_gr_u2
+cluster.x1 vdc_gr_clust_x1
+cluster.x2 vdc_gr_clust_x2
+cluster.u1 vdc_gr_clust_u1
+cluster.u2 vdc_gr_clust_u2
+tracks vdc_gr
+rf.raw rf_raw
+rf rf

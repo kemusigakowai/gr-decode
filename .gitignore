@@ -1,0 +1,41 @@
+# Build directories
+/build*/
+/out/
+/install*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Makefile
+compile_commands.json
+
+# IDE / editor files
+.vscode/
+.idea/
+.clangd/
+.cache/
+*.swp
+*.swo
+*~
+
+# Temporary & staging files
+*.tmp
+.grtmp.*
+*.log
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+*.out
+__pycache__/
+*.pyc
+
+# Generated single header
+/gr_decode.hpp
+
+# Experimental / output binary data (never commit)
+*.grd
+*.bld
+*.root
+*.grraw

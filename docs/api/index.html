@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="gr-decode C++17 API リファレンス：4 層構成・ビルド方法・最小例">
+    <title>C++17 API 概要 | gr-decode マニュアル</title>
+    <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">本文へ移動</a>
+
+<header class="site-header sticky-header">
+    <a class="brand" href="../index.html">gr-decode マニュアル</a>
+    <nav aria-label="マニュアル一覧">
+        <a href="../index.html">はじめに</a>
+        <a href="../guide-cli.html">コマンド</a>
+        <a href="../guide-config.html">設定（calib.conf）</a>
+        <a href="../guide-outputs.html">ROOT 出力</a>
+        <a href="../guide-online.html">オンライン監視</a>
+        <a href="index.html" aria-current="page">C++17 API</a>
+    </nav>
+</header>
+
+<div class="layout">
+    <aside class="sidebar">
+        <nav class="page-toc" aria-label="API リファレンス一覧">
+            <strong>API リファレンス</strong>
+            <ul>
+                <li><a href="index.html" aria-current="page">概要・組み込み方法</a></li>
+                <li><a href="calib.html">Layer 1: 設定・校正</a></li>
+                <li><a href="io.html">Layer 2: 入力・.grd</a></li>
+                <li><a href="physics.html">Layer 3: 物理解析・BLD</a></li>
+            </ul>
+        </nav>
+    </aside>
+
+    <main id="main" tabindex="-1">
+        <p class="breadcrumb"><a href="../index.html">gr-decode</a> &gt; C++17 API</p>
+        <h1>C++17 API リファレンス（<code>namespace gr</code>）</h1>
+        <p class="lead">中間 <code>.root</code> ファイルを作らず、設定読み込み・<code>.dat</code> / <code>.grd</code> の読み出し・検出器校正・飛跡再構成の各段階を自分の C++17 解析プログラムへ直接組み込めます。コアの外部依存は <code>libzstd</code> だけです（ROOT・<code>-pthread</code> 不要）。</p>
+
+        <section id="layers">
+            <h2>4 層構成と参照先</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>層</th><th>主なヘッダ</th><th>役割</th><th>詳細</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="nowrap">Layer 1</td>
+                            <td class="nowrap"><code>&lt;gr/calib.hpp&gt;</code></td>
+                            <td><code>calib.conf</code>・<code>gr.map</code>・時刻校正・X–t 表・ジオメトリの読み込みとパス解決</td>
+                            <td><a href="calib.html">設定・校正 API</a></td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap">Layer 2</td>
+                            <td class="nowrap"><code>&lt;gr/storage.hpp&gt;</code><br><code>&lt;gr/event_builder.hpp&gt;</code></td>
+                            <td><code>.dat</code> / <code>.grraw</code> / <code>.grd</code> のストリーム読込、HBF 整列、イベント構築、<code>.grd</code> 書き出し</td>
+                            <td><a href="io.html">入力・.grd API</a></td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap">Layer 3</td>
+                            <td class="nowrap"><code>&lt;gr/api.hpp&gt;</code><br><code>&lt;gr/pipeline.hpp&gt;</code><br><code>&lt;gr/xt_calib.hpp&gt;</code></td>
+                            <td>イベント単位の <code>EventView</code>、段階別パイプライン、代表飛跡・プラスチック PID・クラスタリング・X–t 校正</td>
+                            <td><a href="physics.html">物理解析 API</a></td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap">Layer 4</td>
+                            <td class="nowrap"><code>&lt;gr/bld1.hpp&gt;</code><br><code>&lt;gr/root_sink.hpp&gt;</code><br><code>&lt;gr/online.hpp&gt;</code></td>
+                            <td><code>.bld</code> 出力（ROOT 不要）、統一 <code>.root</code> 出力・<code>eval</code>（ROOT 任意）、オンライン監視（ZMQ 任意）</td>
+                            <td><a href="physics.html#bld1">BLD 出力 API</a></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="quickstart-cpp">
+            <h2>最小の組み込み例</h2>
+            <p><code>&lt;gr/decode.hpp&gt;</code> をインクルードするだけで Layer 1〜3 および <code>.bld</code> 出力が使えます。</p>
+            <pre class="sourceCode cpp"><code class="sourceCode cpp"><span class="kw">#include</span> &lt;gr/decode.hpp&gt;
+<span class="kw">#include</span> &lt;iostream&gt;
+
+int main(int argc, char** argv) {
+    if (argc &lt; 3) return 2;
+    const auto cfg = gr::load_calib(argv[2]);
+    std::size_t events = 0, good = 0;
+
+    gr::for_each_event(argv[1], cfg, [&amp;](gr::EventView e) {
+        ++events;
+        if (const gr::Track* tr = e.best_track()) {
+            ++good;
+            const auto ps = e.plastic_summary();
+            <span class="co">// tr-&gt;x_mm, tr-&gt;thx_deg(), tr-&gt;delta_percent, ps.tot_geo_ns[0..2] を直接解析</span>
+            (void)ps;
+        }
+    });
+    std::cout &lt;&lt; <span class="st">"events="</span> &lt;&lt; events &lt;&lt; <span class="st">" good_fit="</span> &lt;&lt; good &lt;&lt; <span class="st">'\n'</span>;
+}</code></pre>
+            <pre class="sourceCode bash"><code class="sourceCode bash"><span class="co"># 直接コンパイル（ROOT も -pthread も不要）</span>
+g++ -O2 -std=c++17 -ffp-contract=off -Iinclude my_analysis.cpp -lzstd -o my_analysis</code></pre>
+        </section>
+
+        <section id="integration">
+            <h2>ビルド・配布の選び方</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>方式</th><th>インクルード / リンク</th><th>特徴</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>ヘッダオンリー（直接）</td>
+                            <td><code>#include &lt;gr/decode.hpp&gt;</code> + <code>-lzstd</code></td>
+                            <td>ビルド不要で最小依存。<code>-pthread</code> 不要（逐次実行）。</td>
+                        </tr>
+                        <tr>
+                            <td>単一ヘッダ生成</td>
+                            <td><code>python3 scripts/single_header.py -o gr_decode.hpp</code></td>
+                            <td>1 ファイルだけ別プロジェクトへコピーして使える。</td>
+                        </tr>
+                        <tr>
+                            <td>CMake ヘッダオンリー</td>
+                            <td><code>find_package(gr_decode CONFIG REQUIRED)</code><br><code>target_link_libraries(app PRIVATE gr::header_only)</code></td>
+                            <td><code>include/</code> と <code>zstd</code>・<code>-ffp-contract=off</code> を自動設定。</td>
+                        </tr>
+                        <tr>
+                            <td>CMake 静的ライブラリ</td>
+                            <td><code>target_link_libraries(app PRIVATE gr::core)</code></td>
+                            <td>並列 <code>.grd</code> 処理（<code>gr::set_grd_jobs(4)</code>）が有効。<code>gr::core</code> 側の <code>GR_COMPILED_LIB=1</code> により、<code>&lt;gr/decode.hpp&gt;</code> をインクルードしても ODR 衝突しない。</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="rules">
+            <h2>寿命・単位・エラー処理の共通規則</h2>
+            <ul>
+                <li><strong>参照の寿命</strong>：コールバックへ渡される <code>EventView</code>・<code>Span</code>・<code>const Track*</code> はそのコールバック呼び出し中だけ有効です。後で使う値はコピーしてください。</li>
+                <li><strong>校正オブジェクトの寿命</strong>：<code>slicing_options(calib)</code> や <code>GrPipelineSession</code> が参照する <code>DetectorCalib</code> は処理終了まで破棄しないでください。</li>
+                <li><strong>統一規約</strong>：ワイヤ番号はすべて <strong>0 始まり</strong>、欠損浮動小数点値は <strong><code>NaN</code></strong>、<code>Track::thx_deg()</code> / <code>thy_deg()</code> は <strong>度（<code>deg</code>）</strong> です。</li>
+                <li><strong>Run 不一致と例外</strong>：<code>calib.conf</code> に <code>runs</code> が指定されていて入力 Run が範囲外の場合、C++ API では既定で例外を送出します（許可する場合は <code>cfg.pipeline_opts.allow_run_mismatch = true</code>）。</li>
+            </ul>
+        </section>
+    </main>
+</div>
+
+<footer class="site-footer">gr-decode C++17 API リファレンス（v2.0.0）</footer>
+</body>
+</html>

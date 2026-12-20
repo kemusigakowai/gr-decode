@@ -1,0 +1,21 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+find_dependency(Threads REQUIRED)
+include("${CMAKE_CURRENT_LIST_DIR}/gr_zstd.cmake")
+
+set(GR_DECODE_HAS_ROOT @GR_ROOT_ACTIVE@)
+set(GR_DECODE_HAS_ONLINE @GR_ONLINE_ACTIVE@)
+
+if(GR_DECODE_HAS_ROOT)
+  find_dependency(ROOT REQUIRED COMPONENTS Core RIO Tree Hist MathCore Gpad Graf)
+endif()
+
+if(GR_DECODE_HAS_ONLINE)
+  include("${CMAKE_CURRENT_LIST_DIR}/gr_zmq.cmake")
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/gr_decodeTargets.cmake")
+
+check_required_components(gr_decode)

@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="gr-decode の 3 種類の ROOT 出力（統一 .root、Artemis 互換 37 ブランチ .root、オンラインヒストグラム .root）の詳細仕様">
+    <title>ROOT 出力・Artemis 互換 | gr-decode マニュアル</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">本文へ移動</a>
+
+<header class="site-header sticky-header">
+    <a class="brand" href="index.html">gr-decode マニュアル</a>
+    <nav aria-label="マニュアル一覧">
+        <a href="index.html">はじめに</a>
+        <a href="guide-cli.html">コマンド</a>
+        <a href="guide-config.html">設定（calib.conf）</a>
+        <a href="guide-outputs.html" aria-current="page">ROOT 出力</a>
+        <a href="guide-online.html">オンライン監視</a>
+        <a href="api/index.html">C++17 API</a>
+    </nav>
+</header>
+
+<div class="layout">
+    <aside class="sidebar">
+        <nav class="page-toc" aria-label="このページの目次">
+            <strong>このページ</strong>
+            <ul>
+                <li><a href="#root-types">3 種類の ROOT ファイル比較</a></li>
+                <li><a href="#root-format">統一 .root ファイルの構成</a></li>
+                <li><a href="#tree-branches">tree のブランチ一覧</a></li>
+                <li><a href="#hist-suite">hist/ 標準ヒストグラム一覧</a></li>
+                <li><a href="#artemis">Artemis 互換出力（全 37 ブランチ）</a></li>
+                <li><a href="#online-ui">オンライン監視画面</a></li>
+            </ul>
+        </nav>
+    </aside>
+
+    <main id="main" tabindex="-1">
+        <p class="breadcrumb"><a href="index.html">gr-decode</a> &gt; ROOT 出力</p>
+        <h1>ROOT 出力と Artemis 互換出力</h1>
+        <p class="lead"><code>gr-decode</code> ツールチェーンが出力する 3 種類の ROOT ファイル（統一解析 <code>.root</code>・Artemis 互換 <code>.root</code>・オンラインヒストグラム <code>.root</code>）の違いと、各ブランチ・ヒストグラムの仕様をまとめています。</p>
+
+        <section id="root-types">
+            <h2>3 種類の ROOT ファイル比較</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>種類（生成コマンド）</th><th>主な用途</th><th><code>TTree</code> の有無</th><th>閲覧に必要なライブラリ</th><th>読み出し方法の例</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>1. 標準統一 ROOT</strong><br><code>gr-decode convert &lt;in&gt; out.root</code></td>
+                            <td>通常の GR 物理解析・<code>gr-decode eval</code>・標準ヒストグラム確認</td>
+                            <td>あり（<code>TTree("tree")</code>、基本型のみ）＋ <code>focal_x</code> ＋ <code>hist/</code></td>
+                            <td>素の CERN ROOT（6.20 以降、Zstd 対応）のみ</td>
+                            <td><code>TFile::Open("out.root")</code> → <code>tree-&gt;Draw("grx","good_fit")</code></td>
+                        </tr>
+                        <tr>
+                            <td><strong>2. Artemis 互換 ROOT</strong><br><code>gr-decode-artemis &lt;in&gt; out.root --profile ...</code></td>
+                            <td>既存の Artemis 前提 ROOT マクロ・<code>TClonesArray</code> 解析コードの実行</td>
+                            <td>あり（<code>TTree("tree")</code>、<code>TEventHeader</code>＋36 個の <code>TClonesArray</code>）</td>
+                            <td>CERN ROOT（6.20 以降）＋ Artemis 共有ライブラリ（<code>libcatcore</code>・<code>libcatloop</code>・<code>libartcont</code>・<code>libartshare</code>）</td>
+                            <td>Artemis 辞書を読み込んで <code>TFile::Open</code> → <code>tree-&gt;Draw("vdc_gr.GetX(400)")</code></td>
+                        </tr>
+                        <tr>
+                            <td><strong>3. オンラインヒストグラム ROOT</strong><br><code>gr-decode online ... --output out.root</code></td>
+                            <td>オンライン監視または <code>--replay</code> で投影したヒストグラム群の保存・確認</td>
+                            <td>なし（<code>TH1</code> / <code>TH2</code> ヒストグラム群のみ）</td>
+                            <td>素の CERN ROOT のみ</td>
+                            <td><code>TFile::Open("out.root")</code> → <code>f-&gt;Get("vdc/hX")-&gt;Draw()</code></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="root-format">
+            <h2>統一 <code>.root</code> ファイルの構成</h2>
+            <p><code>gr-decode convert</code> が出力する <code>.root</code> ファイルには、単一の <code>TTree("tree")</code>、ゲート済み焦点面スペクトル <code>TH1D("focal_x")</code>、標準ヒストグラム群 <code>hist/</code>、および再現性メタデータ <code>TObjString("gr_meta")</code> が入っています。独自 ROOT クラスを一切使わないため、素の CERN ROOT（Zstandard 圧縮に対応した <strong>ROOT 6.20 以降</strong>）でそのまま開けます。</p>
+            <ul>
+                <li><strong>ワイヤ番号</strong>：0 始まり（<code>X1/X2: 0..191</code>、<code>U1/U2: 0..207</code>）。</li>
+                <li><strong>角度</strong>：すべて度（<code>deg</code>）表記（<code>grthx</code>・<code>grthy</code>）。</li>
+                <li><strong>代表飛跡</strong>：1 イベントに複数飛跡があるときは <code>track_id == 1</code> の中で残差二乗和（<code>grssr</code>）最小の 1 本を代表スカラーへ格納します。全飛跡を配列で見たいときは <code>--all-tracks</code> を付けます。</li>
+                <li><strong>欠損値</strong>：浮動小数点ブランチの欠損は <code>NaN</code> です。<code>TTree::Draw()</code> の自動軸範囲や平均値・不等号カットは <code>NaN</code> を安全に除外します（統計ボックスの <code>Entries</code> から外したいときは <code>good_fit</code> などのカットを付けてください）。</li>
+            </ul>
+            <pre class="sourceCode cpp"><code class="sourceCode cpp">auto* f = TFile::Open(<span class="st">"run8027.root"</span>, <span class="st">"READ"</span>);
+static_cast&lt;TH1D*&gt;(f-&gt;Get(<span class="st">"focal_x"</span>))-&gt;Draw();
+static_cast&lt;TH2I*&gt;(f-&gt;Get(<span class="st">"hist/vdc/x_thx"</span>))-&gt;Draw(<span class="st">"colz"</span>);
+
+auto* t = static_cast&lt;TTree*&gt;(f-&gt;Get(<span class="st">"tree"</span>));
+t-&gt;Draw(<span class="st">"grthx:grx"</span>, <span class="st">"good_fit &amp;&amp; gry + 400*tan(grthy*pi/180) &gt; -17 &amp;&amp; gry + 400*tan(grthy*pi/180) &lt; 23"</span>, <span class="st">"colz"</span>);
+<span class="co">// プラスチック TOT 幾何平均による粒子識別（PS2 vs PS1）</span>
+t-&gt;Draw(<span class="st">"pla_tot_geo[1]:pla_tot_geo[0]"</span>, <span class="st">"good_fit &amp;&amp; pla_npair[0]==1 &amp;&amp; pla_npair[1]==1"</span>, <span class="st">"colz"</span>);</code></pre>
+        </section>
+
+        <section id="tree-branches">
+            <h2><code>tree</code> のブランチ一覧</h2>
+            <p>既定（<code>save_detail = summary</code>）では可変長配列を含まない 1 イベント 1 行の固定長テーブルのみを書き出します。</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>分類</th><th>収録条件</th><th>主なブランチと内容</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="nowrap">イベント・DAQ</td>
+                            <td class="nowrap">常時（<code>summary</code>）</td>
+                            <td><code>event/i</code>、<code>run/i</code>、<code>hbf_id/i</code>、<code>trigger_time_4ns/i</code>（不在時は <code>0xffffffffu</code>）、<code>trigger_window_flags/b</code>（0 が正常）、<code>window_complete/O</code>、<code>status_flags/i</code>（ビット 1: FEM 欠落、10: 未知、11: 重複、12: 隣接 HBF 欠落、13: 面外外挿飛跡の棄却）、<code>reference_count/i</code></td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap">代表飛跡</td>
+                            <td class="nowrap">常時（<code>summary</code>）</td>
+                            <td><code>good_fit/O</code>、<code>ntrack/I</code>、<code>grx/D</code> [mm]、<code>gry/D</code> [mm]、<code>grthx/D</code> [deg]、<code>grthy/D</code> [deg]、<code>grssr/D</code> [mm²]、<code>grp_rela/D</code> [%]、<code>grp/D</code> [MeV/c]、<code>gre/D</code> [MeV]（<code>!good_fit</code> 時はすべて <code>NaN</code>）</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap">VDC 面サマリ</td>
+                            <td class="nowrap">常時（<code>summary</code>）</td>
+                            <td><code>vdc_nhit[4]/I</code>、<code>vdc_nclst[4]/I</code>、<code>vdc_pos[4]/D</code>（代表飛跡の 0 始まりワイヤ位置、<code>!good_fit</code> 時は <code>NaN</code>）</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap">プラスチック・RF</td>
+                            <td class="nowrap">常時（<code>summary</code>）</td>
+                            <td><code>pla_npair[3]/I</code>、<code>pla_tot_geo[3]/D</code> [ns]、<code>pla_tdiff[3]/D</code>（<code>t_L - t_R</code> [ns]）、<code>pla_att_npair[3]/I</code>、<code>pla_att_tot_geo[3]/D</code> [ns]（各 PS で有効ペアが 1 組のときのみ値、それ以外は <code>NaN</code>）、<code>rf_nhit/I</code>、<code>rf_time/D</code>（一意な基準時刻に最も近い RF との差 <code>t_rf - t_ref</code> [ns]）</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap">全飛跡配列</td>
+                            <td class="nowrap"><code>--all-tracks</code> 以上</td>
+                            <td><code>track_x[ntrack]/D</code>、<code>track_y</code>、<code>track_thx</code> [deg]、<code>track_thy</code> [deg]、<code>track_ssr</code>、<code>track_id/I</code>、<code>track_ref/D</code>、<code>track_p_rela</code>、<code>track_p</code>、<code>track_e</code></td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap">基板・ヒット・クラスタ・生データ</td>
+                            <td class="nowrap"><code>--full</code></td>
+                            <td><code>board_fem_id[nboard]/i</code>、<code>board_hb_flags/s</code>、<code>hit_*[nhit]</code>（0 始まり <code>hit_wire</code>）、<code>cluster_*[ncluster]</code>（<code>cluster_slope_ratio</code> は <code>pitch_factor / slope</code> の比であり度ではない）、<code>member_*[nmember]</code>（<code>member_hit_index</code> で <code>hit_*</code> を参照）、<code>track_cluster_index[ntrack][4]/I</code>（各面の <code>cluster_*</code> 添字）、<code>raw_*[nraw]</code>、<code>signal_*[nsignal]</code></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="hist-suite">
+            <h2><code>hist/</code> 標準ヒストグラム一覧</h2>
+            <p>既定で自動生成されます（不要なときは <a href="guide-config.html#sec-hist"><code>[hist] enabled = false</code></a> を指定）。飛跡ヒストグラムはすべて代表飛跡（<code>good_fit</code>）を対象とし、角度軸は <code>deg</code> 表記です。</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>ディレクトリ</th><th>収録ヒストグラム</th><th>生成条件</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="nowrap"><code>hist/vdc/</code></td>
+                            <td><code>wire_id</code>、<code>wire_time</code>、<code>wire_tot</code>、<code>wire_dt</code>、<code>mult_x1..u2</code>、<code>id_x1_x2</code>、<code>qave_x1_x2</code>、<code>qave_u1_u2</code>、<code>x</code>、<code>y</code>、<code>x_thx</code>、<code>y_thy</code>、<code>xf_thx</code>、<code>yf_thy</code>、<code>y_thx</code>、<code>xy</code></td>
+                            <td>常時</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>hist/pla_str/</code><br><code>hist/pla_att/</code></td>
+                            <td><code>ps1/</code>〜<code>ps3/</code> ごとに <code>t_l</code>・<code>t_r</code>・<code>t_ave</code>・<code>t_diff</code>・<code>t_lr</code>・<code>q_l</code>・<code>q_r</code>・<code>q_ave</code>・<code>q_diff</code>（<code>Q_L - Q_R</code>）・<code>q_lr</code>・<code>x1_ql</code>・<code>x1_qr</code>・<code>x_qave</code> ＋ <code>de2_de1</code></td>
+                            <td><code>gr.map</code> に対応する系統があるとき</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>hist/eff/</code></td>
+                            <td><code>eff_x1</code>、<code>eff_u1</code>、<code>eff_x2</code>、<code>eff_u2</code>（参照時刻が一つのイベントについて、各面で異なる 3 本以上のワイヤがヒットした割合）</td>
+                            <td>基準プラスチックがあるとき</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>hist/corr/</code></td>
+                            <td><code>rf_t</code>（一意な基準時刻があるイベントの最近接 RF のみ）、<code>de1_rf</code>、<code>de2_rf</code>、<code>qu1_ps1</code>、<code>ps1l_x..ps3r_x</code>、<code>ps1_x..ps3_x</code>、<code>pss1l_x</code>、<code>pss1r_x</code>、<code>pss1_x</code></td>
+                            <td>対応する検出器が配線されているとき</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="artemis">
+            <h2>Artemis 互換出力（<code>gr-decode-artemis</code>・全 37 ブランチ）</h2>
+            <p>既存の Artemis 前提マクロ・解析コード（<code>TClonesArray</code> 内の <code>art::TMWDCTrackingResult</code> や <code>art::TTwoSidedPlasticData</code> 等を直接読むコード）を動かしたい場合は、Artemis 導入環境で <code>-DGR_ENABLE_ARTEMIS=ON</code> を付けてビルドした別ツール <code>gr-decode-artemis</code> を使います。<code>.dat</code>・<code>.grraw</code>・<code>.grd</code> から直接 Artemis 互換 <code>.root</code>（ZSTD level 1 圧縮）を生成します。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash"><span class="co"># ビルド（TARTSYS 環境変数が設定されていること）</span>
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGR_ENABLE_ARTEMIS=ON
+cmake --build build -j2
+cmake --install build --prefix ./install
+source ./install/bin/thisgrdecode.sh
+
+<span class="co"># 実行（全 37 ブランチ完全互換: e593-full.artprofile / e616-full.artprofile）</span>
+gr-decode-artemis run8027.grd run8027_artemis.root --calib calib/ --profile "$GR_DECODE_DATADIR/e593-full.artprofile"</code></pre>
+
+            <h3>付属プロファイル（インストール先は <code>$GR_DECODE_DATADIR</code>）</h3>
+            <ul>
+                <li><code>examples/e593-full.artprofile</code>：E593 向けの全 37 ブランチ完全互換プロファイル（Artemis 既定ツリーと同じブランチ順）。</li>
+                <li><code>examples/e616-full.artprofile</code>：E616 向けの全 37 ブランチ完全互換プロファイル（<code>calib.conf</code> で <code>rf = false</code> とする場合は <code>rf.raw</code>・<code>rf</code> 行を削除して使用）。</li>
+                <li><code>examples/e593.artprofile</code>：従来の 26 ブランチ版（<code>*_raw</code>・<code>vdc_gr_dt</code>・両端合成 6 枝を除いた軽量構成。後方互換のため維持）。</li>
+            </ul>
+            <p>対応する Artemis クラスは <code>TEventHeader</code>・<code>TMWDCTrackingResult</code>・<code>TMWDCHitData</code>・<code>TVDCCluster</code>・<code>TTimingChargeData</code>・<code>TTwoSidedPlasticData</code> の 6 種類（辞書バージョン・checksum 検証済み）です。本ツールは <code>gr-decode</code> v2 の決定論的な再構成結果を上記 6 クラスへ変換するものであり、旧 Artemis の乱数ディザ再現や別ファイル <code>.hist.root</code> の生成は対象外です。</p>
+
+            <h3>全 37 ブランチ一覧（<code>full</code> プロファイル・正規順序）</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>ブランチ名</th>
+                            <th>Artemis クラス名</th>
+                            <th>格納される物理量</th>
+                            <th>データ型</th>
+                            <th>単位</th>
+                            <th>生成条件</th>
+                            <th>未取得・無効値</th>
+                            <th>元 Artemis 互換性・既知の差異</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>01</td>
+                            <td class="nowrap"><code>eventheader</code></td>
+                            <td class="nowrap"><code>art::TEventHeader</code></td>
+                            <td>Run 名（<code>"run"</code>）・Run 番号・イベント番号・HBF 番号（<code>Timestamp</code>）</td>
+                            <td>オブジェクト</td>
+                            <td>整数</td>
+                            <td>プロファイルに <code>header</code> 指定（HBF 必須）</td>
+                            <td>HBF 欠落時はエラー</td>
+                            <td>構造・値一致。E616 の旧 TF 単位とはイベント区切りが異なる場合あり</td>
+                        </tr>
+                        <tr>
+                            <td>02</td>
+                            <td class="nowrap"><code>pla_gr_str_raw</code></td>
+                            <td class="nowrap"><code>art::TTimingChargeData</code></td>
+                            <td>直結プラ生信号（<code>ID</code> 0..5, <code>Timing</code>=raw TDC, <code>Charge</code>=raw TOT, <code>TS</code>=0）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>TDC tick</td>
+                            <td><code>straight.raw</code> 指定・生ヒット保持入力</td>
+                            <td>ヒットなし時は空配列</td>
+                            <td>E593 8027 で全 34,421 件ビット一致（raw TDC 昇順）</td>
+                        </tr>
+                        <tr>
+                            <td>03</td>
+                            <td class="nowrap"><code>pla_gr_str_cal</code></td>
+                            <td class="nowrap"><code>art::TTimingChargeData</code></td>
+                            <td>直結プラ校正済み時刻・TOT（<code>ID</code> 0..5, <code>TS</code>=0）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>ns</td>
+                            <td><code>straight</code> 指定</td>
+                            <td>ヒットなし時は空配列</td>
+                            <td>決定論 <code>+0.5</code> vs 旧乱数ディザ（差 ≤ 0.5/1024 ns）</td>
+                        </tr>
+                        <tr>
+                            <td>04–09</td>
+                            <td class="nowrap"><code>pla_gr_str_1l</code>〜<code>3r</code></td>
+                            <td class="nowrap"><code>art::TTimingChargeData</code></td>
+                            <td>直結プラ PS1〜PS3 左右分離（<code>ID</code>=0, <code>AuxID</code>=0..5, <code>Timing</code>, <code>Charge</code>）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>ns</td>
+                            <td><code>straight.1L</code>〜<code>3R</code> 指定</td>
+                            <td>ヒットなし時は空配列</td>
+                            <td><code>AuxID</code> 含め一致（差 ≤ 0.5/1024 ns）</td>
+                        </tr>
+                        <tr>
+                            <td>10–12</td>
+                            <td class="nowrap"><code>pla_gr_str_1</code>〜<code>3</code></td>
+                            <td class="nowrap"><code>art::TTwoSidedPlasticData</code></td>
+                            <td>直結プラ両端合成（<code>ID</code>=0, 1 始まり <code>HitID</code>, 平均時刻 <code>Timing</code>, <code>TDiff</code>=t1-t2, <code>Charge</code>=√(q1·q2), <code>T1/T2/Q1/Q2</code>, <code>Side1/2</code> <code>TRef</code>）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>ns</td>
+                            <td><code>straight.1</code>〜<code>3</code> 指定、<code>|t1-t2| ≤ pl_coincidence_ns</code></td>
+                            <td><code>QDiff</code>・<code>TDiff1/2</code> は <code>NaN</code>。片側枝省略時は <code>Side</code> ヌル・<code>GetT1()</code> は <code>NaN</code></td>
+                            <td>全ペア数・<code>TRef</code> 100% 一致。<code>TDiff1/2</code> は未初期化値を残さず <code>NaN</code> へ正規化</td>
+                        </tr>
+                        <tr>
+                            <td>13</td>
+                            <td class="nowrap"><code>pla_gr_att_raw</code></td>
+                            <td class="nowrap"><code>art::TTimingChargeData</code></td>
+                            <td>減衰プラ生信号（<code>ID</code> 0..5, raw TDC/TOT, <code>TS</code>=0）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>TDC tick</td>
+                            <td><code>attenuated.raw</code> 指定・生ヒット保持入力</td>
+                            <td>ヒットなし時は空配列</td>
+                            <td>E593 8027 で全 113 件ビット一致</td>
+                        </tr>
+                        <tr>
+                            <td>14</td>
+                            <td class="nowrap"><code>pla_gr_att_cal</code></td>
+                            <td class="nowrap"><code>art::TTimingChargeData</code></td>
+                            <td>減衰プラ校正済み時刻・TOT（<code>ID</code> 0..5, <code>TS</code>=0）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>ns</td>
+                            <td><code>attenuated</code> 指定</td>
+                            <td>ヒットなし時は空配列</td>
+                            <td>決定論 <code>+0.5</code> vs 旧乱数ディザ（差 ≤ 0.5/1024 ns）</td>
+                        </tr>
+                        <tr>
+                            <td>15–20</td>
+                            <td class="nowrap"><code>pla_gr_att_1l</code>〜<code>3r</code></td>
+                            <td class="nowrap"><code>art::TTimingChargeData</code></td>
+                            <td>減衰プラ PS1〜PS3 左右分離（<code>ID</code>=0, <code>AuxID</code>=0..5）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>ns</td>
+                            <td><code>attenuated.1L</code>〜<code>3R</code> 指定</td>
+                            <td>ヒットなし時は空配列</td>
+                            <td>同上</td>
+                        </tr>
+                        <tr>
+                            <td>21–23</td>
+                            <td class="nowrap"><code>pla_gr_att_1</code>〜<code>3</code></td>
+                            <td class="nowrap"><code>art::TTwoSidedPlasticData</code></td>
+                            <td>減衰プラ両端合成（直結プラ 10–12 と同構造）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>ns</td>
+                            <td><code>attenuated.1</code>〜<code>3</code> 指定、<code>|t1-t2| ≤ pl_coincidence_ns</code></td>
+                            <td>直結プラと同様</td>
+                            <td>全ペア数・<code>TRef</code> 100% 一致（差 ≤ 0.5/1024 ns）</td>
+                        </tr>
+                        <tr>
+                            <td>24</td>
+                            <td class="nowrap"><code>vdc_gr_raw</code></td>
+                            <td class="nowrap"><code>art::TTimingChargeData</code></td>
+                            <td>VDC 生信号（<code>ID</code>=通し ID 0..799, raw TDC/TOT, <code>TS</code>=0）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>TDC tick</td>
+                            <td><code>vdc.raw</code> 指定・生ヒット保持入力</td>
+                            <td>ヒットなし時は空配列</td>
+                            <td>同一配線表で全 156,116 件ビット一致</td>
+                        </tr>
+                        <tr>
+                            <td>25</td>
+                            <td class="nowrap"><code>vdc_gr_cal</code></td>
+                            <td class="nowrap"><code>art::TTimingChargeData</code></td>
+                            <td>VDC 校正済み時刻・TOT（<code>ID</code>=通し ID 0..799, <code>TS</code>=0）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>ns</td>
+                            <td><code>vdc</code> 指定</td>
+                            <td>ヒットなし時は空配列</td>
+                            <td>決定論 <code>+0.5</code> vs 旧乱数ディザ（差 ≤ 0.5 ns）</td>
+                        </tr>
+                        <tr>
+                            <td>26</td>
+                            <td class="nowrap"><code>vdc_gr_dt</code></td>
+                            <td class="nowrap"><code>art::TTimingChargeData</code></td>
+                            <td>VDC 基準時刻差（<code>ID</code>=通し ID 0..799, <code>Timing</code>=t-t_ref, <code>Charge</code>=TOT, <code>TS</code>=t_ref）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>ns</td>
+                            <td><code>vdc.dt</code> 指定、<code>vdc_dt_min &lt; dt &lt; vdc_dt_max</code>（複数基準時は全直積）</td>
+                            <td>基準時刻なし・範囲外時は空配列</td>
+                            <td>X–t 範囲外ヒットも保持。ゲート端で ±0.5 ns 差のみ</td>
+                        </tr>
+                        <tr>
+                            <td>27–30</td>
+                            <td class="nowrap"><code>vdc_gr_x1</code>, <code>u1</code>, <code>x2</code>, <code>u2</code></td>
+                            <td class="nowrap"><code>art::TMWDCHitData</code></td>
+                            <td>面別 VDC ヒット（1 始まり <code>DetID</code>, <code>Timing</code>=dt, <code>Charge</code>=TOT, <code>DriftLength</code>, <code>TS</code>=t_ref）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>ns / mm</td>
+                            <td><code>hit.x1</code>〜<code>u2</code> 指定</td>
+                            <td>X–t 範囲外は <code>DriftLength=NaN</code></td>
+                            <td>0→1 始まり自動変換。線形補間・乱数なし</td>
+                        </tr>
+                        <tr>
+                            <td>31–34</td>
+                            <td class="nowrap"><code>vdc_gr_clust_x1</code>, <code>x2</code>, <code>u1</code>, <code>u2</code></td>
+                            <td class="nowrap"><code>art::TVDCCluster</code></td>
+                            <td>面別クラスタ（1 始まり <code>HitPos</code>, <code>HitAngle</code>=比, 1 始まりメンバー <code>HitID</code>, <code>HitTiming</code>, <code>HitDL</code>）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>wire / ns / mm</td>
+                            <td><code>cluster.x1</code>〜<code>u2</code> 指定</td>
+                            <td>クラスタなし時は空配列</td>
+                            <td>正規 Artemis 順（<code>x1,x2,u1,u2</code>）。中心化フィット・曖昧 seed 除外</td>
+                        </tr>
+                        <tr>
+                            <td>35</td>
+                            <td class="nowrap"><code>vdc_gr</code></td>
+                            <td class="nowrap"><code>art::TMWDCTrackingResult</code></td>
+                            <td>4 面飛跡（z=0 での <code>X, Y, A, B</code> 傾き, <code>SSR</code>, <code>TrackingID</code>, <code>TS</code>=t_ref）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>mm / 傾き / mm²</td>
+                            <td><code>tracks</code> 指定（必須）</td>
+                            <td>飛跡なし時は空配列。面外外挿・高 SSR は <code>TrackingID=-1</code></td>
+                            <td><code>SSR</code> は <code>track_max_ssr</code> でクランプ。v2 は面外外挿トラックを <code>-1</code> 棄却</td>
+                        </tr>
+                        <tr>
+                            <td>36</td>
+                            <td class="nowrap"><code>rf_raw</code></td>
+                            <td class="nowrap"><code>art::TTimingChargeData</code></td>
+                            <td>RF 生信号（<code>ID</code>=0, raw TDC/TOT, <code>TS</code>=0）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>TDC tick</td>
+                            <td><code>rf.raw</code> 指定・<code>rf = true</code>・生ヒット保持入力</td>
+                            <td>ヒットなし時は空配列</td>
+                            <td>E593 8027 で全 5,762 件ビット一致</td>
+                        </tr>
+                        <tr>
+                            <td>37</td>
+                            <td class="nowrap"><code>rf</code></td>
+                            <td class="nowrap"><code>art::TTimingChargeData</code></td>
+                            <td>RF 校正済み時刻・TOT（<code>ID</code>=0, <code>TS</code>=0）</td>
+                            <td><code>TClonesArray</code></td>
+                            <td>ns</td>
+                            <td><code>rf</code> 指定・<code>rf = true</code></td>
+                            <td>ヒットなし時は空配列</td>
+                            <td>決定論 <code>+0.5</code> vs 旧乱数ディザ（差 ≤ 0.5/1024 ns）</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="online-ui">
+            <h2>オンライン監視画面</h2>
+            <p>オンライン監視（Artemis オンラインモニター・従来の軽量 HTTP ダッシュボード・オフライン再生）の詳しい手順とトラブルシューティングは、専用ページ <a href="guide-online.html">オンライン監視（<code>gr-decode online</code>）</a> にまとめています。</p>
+        </section>
+    </main>
+</div>
+
+<footer class="site-footer">gr-decode ユーザーマニュアル（v2.0.0）</footer>
+</body>
+</html>

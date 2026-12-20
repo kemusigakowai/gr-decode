@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="gr-decode の全 6 コマンドの構文・オプション・終了コード">
+    <title>コマンド | gr-decode マニュアル</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">本文へ移動</a>
+
+<header class="site-header sticky-header">
+    <a class="brand" href="index.html">gr-decode マニュアル</a>
+    <nav aria-label="マニュアル一覧">
+        <a href="index.html">はじめに</a>
+        <a href="guide-cli.html" aria-current="page">コマンド</a>
+        <a href="guide-config.html">設定（calib.conf）</a>
+        <a href="guide-outputs.html">ROOT 出力</a>
+        <a href="guide-online.html">オンライン監視</a>
+        <a href="api/index.html">C++17 API</a>
+    </nav>
+</header>
+
+<div class="layout">
+    <aside class="sidebar">
+        <nav class="page-toc" aria-label="このページの目次">
+            <strong>このページ</strong>
+            <ul>
+                <li><a href="#common">共通の仕様</a></li>
+                <li><a href="#config">config</a></li>
+                <li><a href="#inspect">inspect</a></li>
+                <li><a href="#convert">convert</a></li>
+                <li><a href="#xt">xt</a></li>
+                <li><a href="#eval">eval</a></li>
+                <li><a href="#online">online</a></li>
+                <li><a href="#troubleshoot">主な警告・エラーと対処</a></li>
+            </ul>
+        </nav>
+    </aside>
+
+    <main id="main" tabindex="-1">
+        <p class="breadcrumb"><a href="index.html">gr-decode</a> &gt; コマンド</p>
+        <h1>コマンドの使い方</h1>
+        <p class="lead"><code>gr-decode</code> の 6 つのサブコマンド（<code>config</code>・<code>inspect</code>・<code>convert</code>・<code>xt</code>・<code>eval</code>・<code>online</code>）の構文とオプションをまとめています。</p>
+
+        <section id="common">
+            <h2>共通の仕様</h2>
+            <p>出力先のファイルがすでにある場合、既定では上書きせずエラー終了します。上書きしたいときは <code>-f</code>（または <code>--force</code>）を付けてください。書き込みは一時ファイルを作ってから置き換えるため、途中で失敗しても既存のファイルは壊れません（入力と同じファイルへの上書きは <code>-f</code> を付けても拒否されます）。</p>
+            <p><code>convert</code> や <code>xt</code> は正常に終了したとき何も表示しません。イベント数や飛跡数などの統計を標準エラー出力へ出したいときは <code>--debug</code> を付けます。</p>
+            <p><code>inspect</code>・<code>convert</code>・<code>xt</code>・<code>eval</code> では <code>--jobs &lt;1..8&gt;</code>（既定 <code>1</code>）で <code>.grd</code> チャンクの圧縮・展開・検証を並列化できます。出力ファイルの内容はワーカー数によらず一致します。大容量の <code>.dat → .grd</code> や <code>inspect --full-scan</code>、<code>--full</code> 出力には <code>--jobs 4</code> などが有効です。</p>
+            <div class="table-wrap table-narrow">
+                <table>
+                    <thead>
+                        <tr><th class="nowrap">終了コード</th><th>意味</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td class="nowrap"><code>0</code></td><td>正常終了</td></tr>
+                        <tr><td class="nowrap"><code>1</code></td><td>処理の失敗（入力破損、I/O エラー、上書き拒否、<code>eval</code> への不完全ファイル指定など）</td></tr>
+                        <tr><td class="nowrap"><code>2</code></td><td>コマンドライン引数または設定ファイルの誤り（校正未設定を含む）</td></tr>
+                        <tr><td class="nowrap"><code>3</code></td><td>ファイルが途中で切れているなど不完全だった場合（<code>inspect</code>）、または <code>--salvage</code> で一部だけ書き出した場合</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="config">
+            <h2><code>gr-decode config</code></h2>
+            <p>毎回 <code>--calib</code> を書かずに済ませるため、既定の校正パスを登録・確認・解除します。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode config [set-calib &lt;dir|conf&gt; | unset-calib]</code></pre>
+            <p>校正設定は次の優先順位で決まります（<code>--calib</code> を省略すると 2 番目以降から探します）。</p>
+            <ol>
+                <li>コマンドラインの <code>--calib &lt;dir|conf&gt;</code></li>
+                <li>環境変数 <code>GR_CALIB</code></li>
+                <li>カレントディレクトリの <code>./calib.conf</code></li>
+                <li>ユーザー既定設定（<code>$XDG_CONFIG_HOME/gr-decode/calib</code>、未設定時は <code>~/.config/gr-decode/calib</code>）</li>
+            </ol>
+            <pre class="sourceCode bash"><code class="sourceCode bash"><span class="co"># 既定の校正ディレクトリを登録する（相対パスは絶対パスに変換して保存）</span>
+gr-decode config set-calib calib/
+
+<span class="co"># 現在使われている校正パスと参照元を確認する</span>
+gr-decode config
+
+<span class="co"># 登録を解除する</span>
+gr-decode config unset-calib</code></pre>
+            <p>登録時に読み込み検査を行うため、存在しないパスや書式に誤りのある設定は保存されません。どの設定が使われたか確認したいときは、各コマンドに <code>--debug</code> を付けてください。</p>
+        </section>
+
+        <section id="inspect">
+            <h2><code>gr-decode inspect</code></h2>
+            <p>ファイルの形式を自動判別し、Run 番号・イベント数・サイズを表示します。<code>.dat</code>・<code>.grraw</code>・<code>.grd</code>・<code>.root</code> に対応しています。既定では先頭ヘッダや末尾の索引だけを読むため、大きなファイルでも短時間で確認できます。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode inspect &lt;file...&gt; [--full-scan] [--debug] [--jobs 1..8]</code></pre>
+            <p>複数ファイルを渡すと 1 行 1 ファイルの一覧表で表示します。ファイル全体を読み込んでチェックサムまで検査したいときは <code>--full-scan</code>、観測 FEM や切り出し条件などの詳細も見たいときは <code>--debug</code> を付けます。いずれかのファイルに欠損や不完全な状態が見つかった場合は終了コード <code>3</code> を返します。</p>
+            <pre class="console"><code>$ gr-decode inspect run8027.grd run8027.root
+FILE          FORMAT         RUN  SUMMARY           SIZE  STATUS
+run8027.grd   GRD (.grd)    8027  8601 events  959.8 KiB  OK
+run8027.root  ROOT (.root)  8027  8601 events    1.0 MiB  OK</code></pre>
+        </section>
+
+        <section id="convert">
+            <h2><code>gr-decode convert</code></h2>
+            <p>出力ファイル名の拡張子（<code>.grd</code>・<code>.root</code>・<code>.bld</code>）から変換先を自動判定して変換します。入力は <code>.dat</code>・<code>.grraw</code>・<code>.grd</code> に対応します（<code>.bld</code> は出力専用です）。入力に破損や欠損がある場合は、出力ファイルを作成せずエラー終了します。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode convert &lt;in&gt; &lt;out&gt; [--calib &lt;dir|conf&gt;] [--xt &lt;dir&gt;] [--hbf &lt;id&gt;] [--all-tracks] [--full] [--salvage] [-f] [--debug] [--jobs 1..8]</code></pre>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>オプション</th><th>動作</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="nowrap"><code>--calib &lt;dir|conf&gt;</code></td>
+                            <td>校正ディレクトリまたは設定ファイルを指定します（<a href="guide-config.html">設定の詳細</a>）。<code>.root</code>・<code>.bld</code> の出力に必要ですが、<a href="#config"><code>gr-decode config</code></a> で既定を設定済みなら省略できます。無トリガー（<code>FULL</code>）データや HBF 整列で <code>.grd</code> を作るときにも使います。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>--xt &lt;dir&gt;</code></td>
+                            <td>別の X–t 校正表ディレクトリ（<code>x1.dat</code>〜<code>u2.dat</code>）で一時的に差し替えます。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>--hbf &lt;id&gt;</code></td>
+                            <td>指定した HBF 番号だけを切り出して <code>&lt;out.grd&gt;</code> に保存します。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>--all-tracks</code></td>
+                            <td><code>.root</code> に代表飛跡スカラーだけでなく、全飛跡の配列（<code>track_*[ntrack]</code>）も出力します（<code>calib.conf</code> の <code>save_detail = tracks</code> と同等）。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>--full</code></td>
+                            <td><code>.root</code> に基板状態・VDC ヒット・クラスタ・生ヒット・信号の全配列まで出力します（<code>save_detail = full</code> と同等）。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>--salvage</code></td>
+                            <td>末尾が切れた <code>.grd</code> から、壊れていない先頭部分だけを <code>.root</code> へ変換して保存します（終了コード <code>3</code>、<code>--hbf</code> と併用不可）。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>-f</code>, <code>--force</code></td>
+                            <td>出力先に同名ファイルが既にある場合に上書きします（入力と同一ファイルへの上書きは不可）。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>--debug</code></td>
+                            <td>イベント数・飛跡数・校正設定の参照元・トリガー統計などを標準エラー出力へ表示します。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>--jobs &lt;1..8&gt;</code></td>
+                            <td><code>.grd</code> チャンクの圧縮・展開ワーカー数（既定 <code>1</code>）。出力内容はワーカー数によらず一致します。</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p>生データ（<code>.dat</code>）から <code>.grd</code> を作るときに適用される <code>full_trigger</code>・<code>trigger_window_4ns</code>・<code>hbf_order</code> は、<code>.grd</code> と後続の <code>.root</code>（<code>gr_meta</code>）に記録されます（<code>inspect --debug</code> で確認できます）。切り出し条件や HBF 順序を変えたいときは、元の生データから <code>.grd</code> を作り直してください。</p>
+            <div class="warning">
+                <p><code>--salvage</code> で作成した <code>.root</code> は不完全なデータを含むため、<code>gr-decode eval</code> は読み込みを拒否します。</p>
+            </div>
+        </section>
+
+        <section id="xt">
+            <h2><code>gr-decode xt</code></h2>
+            <p>1 つ以上の <code>.grd</code>・<code>.dat</code>・<code>.grraw</code> から VDC 4 面の X–t 校正表（<code>x1.dat</code>・<code>u1.dat</code>・<code>x2.dat</code>・<code>u2.dat</code>）を作成し、<code>&lt;out_dir&gt;</code> へ保存します。複数の Run を並べて統計を合算できます。イベントの 80% で校正表を作り、残りの 20% で元の校正表と精度を比較します。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode xt &lt;in...&gt; &lt;out_dir&gt; [--calib &lt;dir|conf&gt;] [--method smoothed|integral|iterative] [-f] [--debug] [--jobs 1..8]</code></pre>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>オプション</th><th>動作</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="nowrap"><code>--calib &lt;dir|conf&gt;</code></td>
+                            <td>基準となる校正ディレクトリまたは設定ファイル（既定設定があれば省略可、<a href="guide-config.html">設定の詳細</a>）。<code>vdc_dt_ns</code> や飛跡条件もここから読み込みます。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>--method &lt;name&gt;</code></td>
+                            <td>計算方式を指定します。既定は <code>smoothed</code>（平滑化積分）。単純積分は <code>integral</code>、飛跡残差を使った反復調整は <code>iterative</code> です。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>-f</code>, <code>--force</code></td>
+                            <td><code>&lt;out_dir&gt;</code> が既にある場合に上書きします（元の校正ディレクトリへの直接上書きは拒否されます）。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>--debug</code></td>
+                            <td>元の校正表と新しい校正表の比較結果を標準エラー出力へ表示します。</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>--jobs &lt;1..8&gt;</code></td>
+                            <td><code>.grd</code> 読み込みのワーカー数（既定 <code>1</code>）。</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <pre class="sourceCode bash"><code class="sourceCode bash"><span class="co"># 複数 Run を合算して X–t 校正表を作成する</span>
+gr-decode xt run8027.grd run8028.grd xt_new/
+
+<span class="co"># 作成した X–t 校正表で変換を試す</span>
+gr-decode convert run8027.grd run8027_newxt.root --xt xt_new/</code></pre>
+            <p>作成した校正表を毎回適用したいときは、<a href="guide-config.html#sec-detector"><code>calib.conf</code> の <code>xt_dir</code></a> にパスを書くか、校正ディレクトリ内の <code>x1.dat</code>〜<code>u2.dat</code> を差し替えてください。</p>
+        </section>
+
+        <section id="eval">
+            <h2><code>gr-decode eval</code></h2>
+            <p>各イベントの代表飛跡（<code>good_fit</code>）に角度ゲート（<code>grthx [deg]</code>）と Y 投影ゲートを掛け、指定 X 範囲内の主ピーク周辺（±10 mm）をポアソン最尤法でガウスフィットして、ピーク幅（<code>σ [mm]</code>）と半値全幅（<code>FWHM [keV]</code>）を求めます。<code>.root</code> に加えて、<code>.grd</code>・<code>.dat</code>・<code>.grraw</code> も一時 ROOT ファイルを作らず直接評価でき、結果はすべて一致します。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode eval &lt;in&gt; [--calib &lt;dir|conf&gt;] [--thx &lt;min:max&gt;] [--y &lt;min:max&gt;] [--x &lt;min:max&gt;] [--corr &lt;c1,c2&gt; | --auto-corr] [--holdout] [--kev-per-mm &lt;val&gt;] [--plot &lt;file.pdf|png|svg&gt;] [--log &lt;file.tsv&gt;] [-f] [--debug] [--jobs 1..8]</code></pre>
+            <p><code>.root</code> を渡した場合は変換時のゲートと換算係数（<code>gr_meta</code> に保存）を自動で引き継ぎます。角度補正の前後を公平に比べたいときは <code>--holdout</code> を付けます（5 イベントに 1 件を評価用に取り分け、<code>--auto-corr</code> 時は残りの 80% から補正係数を推定します）。</p>
+            <p>ポアソン最尤法で収束しない場合はカイ二乗法へ自動で切り替えます。有効なフィットが得られないときは終了コード <code>1</code> を返し、幅は出力しません。</p>
+            <pre class="console"><code>$ gr-decode eval run8027.root --auto-corr --holdout --plot res8027.pdf --log res.tsv
+File:        run8027.root (.root)
+Run:         8027
+Tracks:      427 gated / 5798 good_fit (thx in (1.72, 2.86) deg, Y+400*tan(thy) in (-17, 23) mm, X in [-600, 600] mm)
+Aberration:  c1 = -4.0245 mm/deg, c2 = 0.7225 mm/deg^2 (auto-corr)
+Fit:         poisson status=0 entries=306 sample=holdout
+Peak X [mm]: -101.262
+Sigma [mm]:  1.5659
+FWHM [mm]:   3.6798
+FWHM [keV]:  127.32 +/- 5.37  (at 34.60 keV/mm)</code></pre>
+
+            <details>
+                <summary>全オプション一覧を開く</summary>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>オプション</th><th>既定値</th><th>動作</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td class="nowrap"><code>--calib &lt;dir|conf&gt;</code></td><td><code>gr_meta</code>（ROOT） / 自動解決（生データ・<code>.grd</code>）</td><td>ゲートと換算係数の上書き、または <code>.grd</code>・<code>.dat</code> 直接評価時の校正設定</td></tr>
+                            <tr><td class="nowrap"><code>--thx &lt;min:max&gt;</code></td><td>継承（既定 <code>-45:45</code>）</td><td>水平角度 <code>grthx</code> のゲート範囲 [deg]</td></tr>
+                            <tr><td class="nowrap"><code>--y &lt;min:max&gt;</code></td><td>継承（既定 <code>-1000:1000</code>）</td><td>Y 投影位置 <code>gry + Z*tan(grthy)</code> のゲート範囲 [mm]（距離 <code>Z</code> は <code>y_proj_z_mm</code> を使用）</td></tr>
+                            <tr><td class="nowrap"><code>--x &lt;min:max&gt;</code></td><td><code>-600:600</code>（または <code>focal_x_mm</code>）</td><td>ピーク探索および <code>--auto-corr</code> の対象範囲 [mm]</td></tr>
+                            <tr><td class="nowrap"><code>--corr &lt;c1,c2&gt;</code></td><td><code>0,0</code></td><td>1 次・2 次角度収差の補正係数 <code>X_corr = grx + c1*grthx + c2*grthx^2</code> [mm/deg, mm/deg²]（<code>--auto-corr</code> と併用不可）</td></tr>
+                            <tr><td class="nowrap"><code>--auto-corr</code></td><td>オフ</td><td>指定 X 範囲内の主ピーク周辺から最適な <code>(c1, c2)</code> を自動で求める</td></tr>
+                            <tr><td class="nowrap"><code>--holdout</code></td><td>オフ</td><td>5 イベントごとの 1 件（20%）だけで分解能を評価する（<code>--auto-corr</code> 併用時は残りの 80% で補正係数を推定）</td></tr>
+                            <tr><td class="nowrap"><code>--kev-per-mm &lt;val&gt;</code></td><td>継承（既定 <code>34.6</code>）</td><td>焦点面の換算係数 [keV/mm]（<code>FWHM = 2.35 × σ × keV/mm</code>）</td></tr>
+                            <tr><td class="nowrap"><code>--plot &lt;file.pdf|png|svg&gt;</code></td><td>なし</td><td>2 パネル図（左：<code>θx vs X_corr</code>、右：フィット結果）を保存する（既存ファイルの上書きには <code>-f</code> が必要）</td></tr>
+                            <tr><td class="nowrap"><code>--log &lt;file.tsv&gt;</code></td><td>なし</td><td>評価結果を TSV 形式で追記する（新規・空ファイルのときだけ先頭にヘッダ行を自動出力）</td></tr>
+                            <tr><td class="nowrap"><code>-f</code>, <code>--force</code></td><td>オフ</td><td><code>--plot</code> の既存出力ファイルの上書きを許可する</td></tr>
+                            <tr><td class="nowrap"><code>--debug</code></td><td>オフ</td><td>使った校正設定の参照元を標準エラー出力へ表示する</td></tr>
+                            <tr><td class="nowrap"><code>--jobs &lt;1..8&gt;</code></td><td><code>1</code></td><td><code>.grd</code> 直接評価時の展開ワーカー数</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        </section>
+
+        <section id="online">
+            <h2><code>gr-decode online</code></h2>
+            <p>E593 の既存ヒストグラム定義 YAML を JSROOT で表示する <strong>Artemis オンラインモニター</strong>（配信先自動取得・手動指定・オフライン再生）と、ROOT・Artemis 不要の <strong>軽量 HTTP ダッシュボード</strong> を切り替えて起動します。詳細なチュートリアル・互換性・トラブルシューティングは <a href="guide-online.html">オンライン監視</a> を参照してください。</p>
+
+            <h3>Artemis オンラインモニター（配信先自動取得・手動指定・オフライン再生）</h3>
+            <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode online [--artemis [&lt;zmq_endpoint&gt;]] [--calib &lt;dir|conf&gt;] [--workdir &lt;dir&gt;] [--port &lt;5955&gt;] [--output &lt;new.hist.root&gt;]
+gr-decode online --endpoint &lt;zmq_endpoint&gt; [--calib &lt;dir|conf&gt;] [--workdir &lt;dir&gt;] [--port &lt;5955&gt;] [--output &lt;new.hist.root&gt;]
+gr-decode online --replay &lt;input.dat&gt; --output &lt;new.hist.root&gt; [--calib &lt;dir|conf&gt;] [--workdir &lt;dir&gt;]</code></pre>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>オプション</th><th>動作</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td class="nowrap">（配信先省略）</td><td>Redis（既定 <code>vmeserver1:6379</code>、DB 0）から <code>*GR_FS*dqm*0</code> の配信先を自動取得して ZeroMQ <code>SUB</code> 接続します。</td></tr>
+                        <tr><td class="nowrap"><code>--artemis [&lt;zmq_endpoint&gt;]</code> / <code>--endpoint &lt;zmq_endpoint&gt;</code></td><td>Redis を使わず、指定した ZeroMQ 配信先へ直接接続します。</td></tr>
+                        <tr><td class="nowrap"><code>--workdir &lt;dir&gt;</code></td><td><code>hist/gr/basic.hist.yaml</code>・<code>correlations.hist.yaml</code> を含む Artemis 解析ディレクトリ（既定：環境変数 <code>ART_WORKDIR</code>）。</td></tr>
+                        <tr><td class="nowrap"><code>--calib &lt;dir|conf&gt;</code></td><td>校正ディレクトリまたは <code>calib.conf</code>（省略時は通常探索→<code>GR_E593_CALIB</code> の順で解決。<code>[detector] vdc_id_offsets</code> と <code>[analysis] rf = true</code> が必須）。</td></tr>
+                        <tr><td class="nowrap"><code>--port &lt;1..65535&gt;</code></td><td>JSROOT 用 <code>THttpServer</code> のポート番号（既定 <code>5955</code>、<code>0</code> は不可、<code>--replay</code> と併用不可）。</td></tr>
+                        <tr><td class="nowrap"><code>--output &lt;new.hist.root&gt;</code></td><td>終了時にヒストグラムを ROOT ファイルへ保存します（既存ファイルは上書きせずエラー終了）。</td></tr>
+                        <tr><td class="nowrap"><code>--replay &lt;input&gt;</code></td><td>Redis・HTTP を起動せず、保存済み <code>.dat</code> / <code>.grraw</code> / <code>.grd</code> からヒストグラムを生成します（<code>--output</code> 必須）。</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>従来の軽量 HTTP ダッシュボード（位置引数のみ指定）</h3>
+            <p>NestDAQ の ZeroMQ ストリーム（既定は <code>SUB</code> 接続）を受信し、ローカル HTTP サーバ（既定 <code>http://127.0.0.1:8080/</code>）を起動します。DAQ 側の操作には関与しません。終了するには <code>Ctrl+C</code> を押します。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode online &lt;zmq_endpoint&gt; [--calib &lt;dir|conf&gt; | --no-calib] [--save &lt;out.grraw&gt;] [--port &lt;8080&gt;] [--pull] [--sampled] [-f|--force] [--debug]</code></pre>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>オプション</th><th>動作</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td class="nowrap"><code>--calib &lt;dir|conf&gt;</code></td><td>VDC 4 面効率・<code>θx vs X</code> 2D・ドリフト時間・焦点面スペクトル（<code>focal_x</code>・FWHM）の表示を有効にします（省略時は既定の校正設定を自動適用）。</td></tr>
+                        <tr><td class="nowrap"><code>--no-calib</code></td><td>既定の校正設定を適用せず、イベントレート・FEM ヒット分布・<code>--save</code> 保存だけで起動します。</td></tr>
+                        <tr><td class="nowrap"><code>--save &lt;out.grraw&gt;</code></td><td>受信した生データを <code>.grraw</code> へ同時保存します（ヒストグラム保存の <code>--output</code> とは別オプション）。</td></tr>
+                        <tr><td class="nowrap"><code>--port &lt;port&gt;</code></td><td>HTTP サーバのポート番号（既定 <code>8080</code>、<code>0</code> で空きポートを自動選択）。</td></tr>
+                        <tr><td class="nowrap"><code>--sampled</code></td><td>監視用に間引いた配信であることを記録します（データの間引き自体は行いません）。</td></tr>
+                        <tr><td class="nowrap"><code>--pull</code></td><td>接続方式を <code>PULL</code> に切り替えます（既定は <code>SUB</code>。<code>PUSH</code> 出力のテスト再生などに使用）。</td></tr>
+                        <tr><td class="nowrap"><code>-f</code>, <code>--force</code></td><td><code>--save</code> の既存ファイルの上書きを許可します。</td></tr>
+                        <tr><td class="nowrap"><code>--debug</code></td><td>校正設定の参照元や、終了時の受信統計を標準エラー出力へ表示します。</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p><code>--save</code> のファイル保存は表示キューより手前で行われるため、画面更新が追いつかず表示側で取りこぼしが出ても保存ファイルには影響しません。モード比較や操作手順は <a href="guide-online.html">オンライン監視</a> を参照してください。</p>
+        </section>
+
+        <section id="troubleshoot">
+            <h2>主な警告・エラーと対処</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>表示されるメッセージ</th><th>原因と対処</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><code>missing required [detector] vdc_id_offsets</code></td>
+                            <td><code>calib.conf</code> の <code>[detector]</code> に <code>vdc_id_offsets</code>（例：<code>0, 192, 400, 592</code>）が記述されていません。<a href="guide-config.html#vdc-id-offsets">VDC ワイヤ番号と通し ID</a> を参照して追記してください。</td>
+                        </tr>
+                        <tr>
+                            <td><code>duplicate ... (first at line ...)</code></td>
+                            <td>配線表（<code>gr.map</code>）の同じ論理要素または同じ GEO・チャンネルに複数の割り当てがあります。表示された行を確認して修正してください。</td>
+                        </tr>
+                        <tr>
+                            <td><code>High out-of-range drift hits</code></td>
+                            <td>X–t 表の範囲を外れたヒットが 1% を超えています。<code>--xt</code> の指定や <code>calib.conf</code> の <code>vdc_dt_ns</code> を確認してください。</td>
+                        </tr>
+                        <tr>
+                            <td><code>FULL TimeFrame(s) ... -&gt; 0 events emitted</code></td>
+                            <td>無トリガー（<code>FULL</code>）形式のデータです。警告文に示される FEM と ch（または <code>hbf</code>）を <code>calib.conf</code> の <code>full_trigger</code> に設定してください。</td>
+                        </tr>
+                        <tr>
+                            <td><code>Run number mismatch</code></td>
+                            <td>入力データの Run 番号が <code>calib.conf</code> の <code>runs</code> の範囲外です（処理は継続します）。他の Run にも使うなら <code>runs</code> を広げるか空にしてください。</td>
+                        </tr>
+                        <tr>
+                            <td><code>'.bld' input is not supported</code></td>
+                            <td><code>.bld</code> は出力専用です。入力には <code>.dat</code>・<code>.grraw</code>・<code>.grd</code> を指定してください。</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+</div>
+
+<footer class="site-footer">gr-decode ユーザーマニュアル（v2.0.0）</footer>
+</body>
+</html>

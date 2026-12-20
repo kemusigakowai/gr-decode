@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  hygiene:
+    name: Tracked file hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject binary data magics and files >200 KiB
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, sys
+
+          MAX_BYTES = 200 * 1024
+          BAD_MAGICS = [
+              (b"@FS-HEAD", "NestDAQ FileSink v0"),
+              (b"FILESNK\x00", "NestDAQ FileSink v1"),
+              (b"@TF-HEAD", "NestDAQ TimeFrame v0"),
+              (b"TIMEFRM\x00", "NestDAQ TimeFrame v1"),
+              (b"STF-HEAD", "NestDAQ SubTimeFrame v0"),
+              (b"SUBTIME\x00", "NestDAQ SubTimeFrame v1"),
+              (b"BLD1", "Tamii BLD1"),
+              (b"GRD1\r\n\x1a\n", "GRD1 container"),
+              (b"GRRAW001", "GRRAW online capture"),
+              (b"root\x00", "CERN ROOT file"),
+          ]
+          BAD_SUFFIXES = {".dat", ".grd", ".bld", ".root", ".grraw"}
+
+          files = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\x00")
+          errors = []
+          for raw in files:
+              if not raw:
+                  continue
+              p = pathlib.Path(raw.decode("utf-8"))
+              if not p.is_file():
+                  continue
+              size = p.stat().st_size
+              if size > MAX_BYTES:
+                  errors.append(f"{p}: size {size} bytes exceeds limit ({MAX_BYTES})")
+              if p.suffix.lower() in BAD_SUFFIXES:
+                  errors.append(f"{p}: forbidden data file extension {p.suffix}")
+              with p.open("rb") as f:
+                  head = f.read(16)
+              for magic, label in BAD_MAGICS:
+                  if head.startswith(magic):
+                      errors.append(f"{p}: starts with forbidden magic ({label})")
+
+          if errors:
+              for e in errors:
+                  print("ERROR:", e, file=sys.stderr)
+              sys.exit(1)
+          print(f"Hygiene check passed ({len([x for x in files if x])} tracked files).")
+          PY
+
+  build-minimal:
+    name: Minimal build, tests, single-header, and install/find_package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install minimal dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ libzstd-dev python3
+      - name: Configure minimal build
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGR_ENABLE_ROOT=OFF \
+            -DGR_ENABLE_ONLINE=OFF \
+            -DGR_ENABLE_ARTEMIS=OFF \
+            -DGR_BUILD_CLI=ON \
+            -DGR_BUILD_TESTS=ON
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Run CTest
+        run: ctest --test-dir build --output-on-failure
+      - name: Test single-header generation and build without -pthread
+        run: |
+          python3 scripts/single_header.py -o /tmp/gr_decode.hpp
+          printf '#include "/tmp/gr_decode.hpp"\nint main() { gr::EventBatch b; return static_cast<int>(b.num_events()); }\n' > /tmp/sh_smoke.cpp
+          g++ -std=c++17 -Wall -Wextra -Wpedantic -ffp-contract=off /tmp/sh_smoke.cpp -lzstd -o /tmp/sh_smoke
+          /tmp/sh_smoke
+      - name: Install and verify external find_package(gr_decode CONFIG REQUIRED)
+        run: |
+          cmake --install build --prefix "${PWD}/install"
+          cmake -S examples -B build-examples -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="${PWD}/install"
+          cmake --build build-examples --parallel

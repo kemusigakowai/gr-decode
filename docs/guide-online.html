@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="gr-decode online の Artemis オンラインモニター、軽量 HTTP ダッシュボード、オフライン再生、チュートリアルとトラブルシューティング">
+    <title>オンライン監視 | gr-decode マニュアル</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">本文へ移動</a>
+
+<header class="site-header sticky-header">
+    <a class="brand" href="index.html">gr-decode マニュアル</a>
+    <nav aria-label="マニュアル一覧">
+        <a href="index.html">はじめに</a>
+        <a href="guide-cli.html">コマンド</a>
+        <a href="guide-config.html">設定（calib.conf）</a>
+        <a href="guide-outputs.html">ROOT 出力</a>
+        <a href="guide-online.html" aria-current="page">オンライン監視</a>
+        <a href="api/index.html">C++17 API</a>
+    </nav>
+</header>
+
+<div class="layout">
+    <aside class="sidebar">
+        <nav class="page-toc" aria-label="このページの目次">
+            <strong>このページ</strong>
+            <ul>
+                <li><a href="#modes">3 つの利用方法</a></li>
+                <li><a href="#compare">Artemis / 軽量モード比較</a></li>
+                <li><a href="#replay">オフライン再生</a></li>
+                <li><a href="#artemis-compat">Artemis オンライン解析との互換性</a></li>
+                <li><a href="#tutorial">チュートリアル</a></li>
+                <li><a href="#troubleshoot">トラブルシューティング</a></li>
+                <li><a href="#verification">検証結果の例</a></li>
+            </ul>
+        </nav>
+    </aside>
+
+    <main id="main" tabindex="-1">
+        <p class="breadcrumb"><a href="index.html">gr-decode</a> &gt; オンライン監視</p>
+        <h1>オンライン監視（<code>gr-decode online</code>）</h1>
+        <p class="lead"><code>gr-decode online</code> は、E593 の既存 Artemis ヒストグラム定義 YAML を JSROOT でリアルタイム表示する <strong>Artemis オンラインモニター</strong>（配信先自動取得／手動指定／オフライン再生）と、ROOT・Artemis 不要で動作する <strong>従来の軽量 HTTP ダッシュボード</strong> の双方を提供します。</p>
+
+        <section id="modes">
+            <h2>3 つの利用方法</h2>
+
+            <h3 id="mode-auto">1. Artemis オンラインモニター（配信先自動取得）</h3>
+            <p>E593 での基本的なオンラインモニター起動方法です。引数を付けずに実行すると、Redis から NestDAQ の配信先を自動取得し、JSROOT 画面を起動します（Linux かつ <code>ONLINE</code>・<code>ROOT</code>・<code>ARTEMIS</code>・<code>ROOT::RHTTP</code>・<code>arthist</code> 有効ビルドが必要）。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash"><span class="co"># 既定設定で起動（Redis から配信先を自動取得し http://127.0.0.1:5955/ で表示）</span>
+gr-decode online
+
+<span class="co"># 表示ポートを変更して起動</span>
+gr-decode online --port 5956
+
+<span class="co"># 終了時にヒストグラムを ROOT ファイルへ保存（既存ファイルは上書きしない）</span>
+gr-decode online --output monitor.root
+
+<span class="co"># 校正設定を明示して起動</span>
+gr-decode online --calib ./calib.conf
+
+<span class="co"># Artemis の解析ディレクトリ（hist/gr/ を含む）を明示して起動</span>
+gr-decode online --workdir /path/to/artemis/user/online</code></pre>
+            <ul>
+                <li><strong>配信先の自動取得</strong>：付属の <code>discover.sh</code> が <code>redis-cli</code> を使って Redis（既定 <code>vmeserver1:6379</code>、DB <code>0</code>）で <code>*GR_FS*dqm*0</code>（DeviceID <code>GR_FS</code>、ChannelName <code>dqm</code>、SubChannel <code>0</code>）を検索し、<code>HGET address</code> で取得した TCP 配信先へ <strong>ZeroMQ <code>SUB</code></strong> で接続します。</li>
+                <li><strong>内部処理</strong>：受信データを <code>gr-decode</code> でデコード・校正・イベント構築・飛跡再構成したのち、Artemis 互換オブジェクト（全 37 ブランチ相当）へ変換し、Artemis の既存ヒストグラム定義 YAML を <code>art::TTreeProjection</code> で投影します。</li>
+                <li><strong>表示と操作</strong>：ROOT の <code>THttpServer</code> と JSROOT により既定で <code>http://127.0.0.1:5955/</code> に公開され（2 秒周期の自動更新設定）、ブラウザ上の <code>resetAllHistogram</code>（またはプロセスへの <code>SIGUSR1</code>）で全ヒストグラムを一括リセットできます。終了は <code>Ctrl+C</code>（または <code>SIGTERM</code>）です。</li>
+                <li><strong>ヒストグラム保存</strong>：<code>--output &lt;new.hist.root&gt;</code> を指定すると、終了時に処理待ちバッチを反映してから ROOT ファイルへ原子的に保存します。既定ではファイル出力を行いません。</li>
+            </ul>
+
+            <h3 id="mode-manual">2. Artemis オンラインモニター（配信先手動指定）</h3>
+            <p>Redis を使わず、既知の ZeroMQ 配信先（<code>tcp://HOST:PORT</code>）へ直接接続します。<code>--artemis</code> と <code>--endpoint</code> はいずれも Redis 探索を省略して Artemis モードを起動します。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash"><span class="co"># --artemis と位置引数で配信先を指定</span>
+gr-decode online --artemis tcp://HOST:PORT
+
+<span class="co"># --endpoint で配信先を指定</span>
+gr-decode online --endpoint tcp://HOST:PORT
+
+<span class="co"># オプションの組み合わせ例</span>
+gr-decode online --endpoint tcp://HOST:PORT --port 5956 --workdir /path/to/artemis/user/online --calib ./calib.conf --output monitor.root</code></pre>
+            <ul>
+                <li><strong>利用可能なオプション</strong>：<code>--artemis</code>、<code>--endpoint &lt;tcp://HOST:PORT&gt;</code>、<code>--workdir &lt;dir&gt;</code>、<code>--calib &lt;dir|conf&gt;</code>、<code>--port &lt;1..65535&gt;</code>（既定 <code>5955</code>、<code>0</code> は不可）、<code>--output &lt;new.hist.root&gt;</code>。</li>
+                <li><strong>組み合わせ不可</strong>：軽量モード専用オプション（<code>--save</code>・<code>--pull</code>・<code>--sampled</code>・<code>--no-calib</code>・<code>-f/--force</code>・<code>--debug</code>）は併用できません。また配信先の複数指定もエラーになります。</li>
+            </ul>
+
+            <h3 id="mode-light">3. 従来の軽量オンラインモニター</h3>
+            <p><code>--artemis</code> などの Artemis 専用オプションを付けず、配信先を位置引数だけで指定すると、従来の独自 HTTP ダッシュボードが起動します（ROOT・Artemis 不要）。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode online tcp://HOST:PORT [--calib &lt;dir|conf&gt; | --no-calib] [--save &lt;out.grraw&gt;] [--port &lt;8080&gt;] [--pull] [--sampled] [-f|--force] [--debug]</code></pre>
+            <ul>
+                <li><strong>表示内容（既定ポート <code>8080</code>）</strong>：受信状態バッジ（<code>LIVE</code> / <code>WAITING STREAM</code> / <code>STALE (IDLE)</code> / <code>DISCONNECTED</code>）、イベントレート、FEM ヒット分布、VDC 4 面別効率（<code>X1/U1/X2/U2</code>）、焦点面スペクトル（<code>focal_x</code>・ピーク位置・<code>σ</code>・FWHM）、<code>θx vs X</code> 2D ヒートマップ。</li>
+                <li><strong>生データ保存（<code>--save &lt;out.grraw&gt;</code>）</strong>：表示キューより手前でロスレス保存するため、画面更新が追いつかない場合でも保存ファイルには影響しません。画面の「表示ヒストグラムのみリセット」も <code>.grraw</code> へ影響しません。</li>
+                <li><strong>主なオプション</strong>：<code>--pull</code>（<code>PUSH/PULL</code> 接続へ切替、既定は <code>SUB</code>）、<code>--sampled</code>（間引き配信フラグの記録）、<code>--no-calib</code>（既定校正を自動適用せず生データ監視・保存のみ実行）、<code>--save</code>、<code>-f/--force</code>（<code>--save</code> の上書き許可）、<code>--debug</code>（校正参照元や終了統計を標準エラー出力へ表示）、<code>--port 0</code>（空きポート自動選択）。</li>
+            </ul>
+        </section>
+
+        <section id="compare">
+            <h2>Artemis モードと軽量モードの比較</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>項目</th><th>Artemis オンラインモニター</th><th>従来の軽量オンラインモニター</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>起動コマンド</td>
+                            <td><code>gr-decode online</code><br><code>gr-decode online --artemis tcp://HOST:PORT</code><br><code>gr-decode online --endpoint tcp://HOST:PORT</code></td>
+                            <td><code>gr-decode online tcp://HOST:PORT</code></td>
+                        </tr>
+                        <tr>
+                            <td>主な用途</td>
+                            <td>E593 の既存 Artemis ヒストグラム群（136 分布等）のリアルタイム監視・保存</td>
+                            <td>軽量な DQM 監視（FEM・効率・<code>focal_x</code>）、生データ <code>.grraw</code> 保存</td>
+                        </tr>
+                        <tr>
+                            <td>必須依存関係</td>
+                            <td>Linux、ZeroMQ、CERN ROOT（<code>RHTTP</code>・<code>TreePlayer</code>）、Artemis（<code>arthist</code> 含む）、自動取得時は Bash・<code>redis-cli</code>・<code>timeout</code></td>
+                            <td>ZeroMQ のみ（ROOT・Artemis・Redis 不要）</td>
+                        </tr>
+                        <tr>
+                            <td>既定 HTTP ポート</td>
+                            <td><code>5955</code>（<code>1..65535</code> 指定可、<code>0</code> 不可）</td>
+                            <td><code>8080</code>（<code>0</code> で空きポート自動選択可）</td>
+                        </tr>
+                        <tr>
+                            <td>画面・描画方式</td>
+                            <td>ROOT <code>THttpServer</code> + JSROOT（<code>resetAllHistogram</code> / <code>SIGUSR1</code>）</td>
+                            <td>内蔵 HTTP サーバ＋独自 HTML ダッシュボード</td>
+                        </tr>
+                        <tr>
+                            <td>配信先自動取得</td>
+                            <td>対応（Redis <code>vmeserver1:6379</code> DB 0、<code>*GR_FS*dqm*0</code>）</td>
+                            <td>非対応（<code>tcp://HOST:PORT</code> 必須）</td>
+                        </tr>
+                        <tr>
+                            <td>ZeroMQ 接続方式</td>
+                            <td><code>SUB</code> 固定</td>
+                            <td><code>SUB</code> 既定、<code>--pull</code> で <code>PULL</code> 切替可</td>
+                        </tr>
+                        <tr>
+                            <td>ファイル保存</td>
+                            <td><code>--output &lt;new.hist.root&gt;</code>（ヒストグラム ROOT 保存、上書き不可）</td>
+                            <td><code>--save &lt;out.grraw&gt;</code>（生データ保存、<code>-f</code> で上書き可）</td>
+                        </tr>
+                        <tr>
+                            <td>校正なし実行</td>
+                            <td>不可（<code>calib.conf</code> と <code>rf = true</code> が必須）</td>
+                            <td>可（<code>--no-calib</code> で生 FEM 監視・保存のみ実行）</td>
+                        </tr>
+                        <tr>
+                            <td>オフライン再生</td>
+                            <td>対応（<code>--replay &lt;file&gt; --output &lt;new.hist.root&gt;</code>）</td>
+                            <td>非対応（通常の <code>gr-decode convert</code> を使用）</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="note">
+                <p><strong><code>--save</code> と <code>--output</code> の違いに注意してください</strong></p>
+                <ul>
+                    <li><code>--save &lt;out.grraw&gt;</code>：<strong>軽量モード専用</strong>。受信した NestDAQ 生データをそのまま <code>.grraw</code> 形式で保存します（<code>-f</code> で上書き可）。</li>
+                    <li><code>--output &lt;new.hist.root&gt;</code>：<strong>Artemis モード／<code>--replay</code> 専用</strong>。投影したヒストグラム群を <code>.root</code> ファイルへ保存します（誤上書き防止のため既存ファイルがある場合はエラー終了し、<code>-f</code> は使用できません）。</li>
+                </ul>
+            </div>
+        </section>
+
+        <section id="replay">
+            <h2>オフライン再生（<code>--replay</code>）</h2>
+            <p>実験ネットワークや Redis に接続せず、保存済みファイルから Artemis オンラインモニターと同一のヒストグラム ROOT ファイルを生成できます。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode online --replay run008027.dat --output monitor.root [--calib &lt;dir|conf&gt;] [--workdir &lt;dir&gt;]</code></pre>
+            <ul>
+                <li><strong>HTTP サーバ</strong>：起動しません（バッチ処理として全イベントを処理し、完了後に <code>events=&lt;数&gt;</code> を標準出力へ出して終了します）。</li>
+                <li><strong>対応入力形式</strong>：<code>gr::for_each_event</code> が読める全形式（<code>.dat</code>・<code>.grraw</code>・<code>.grd</code>）に対応します。不完全・修復済み（<code>salvaged</code>）入力はエラーで拒否されます。</li>
+                <li><strong>必須・禁止オプション</strong>：<code>--output</code> が必須です。配信先（位置引数・<code>--endpoint</code>）や <code>--port</code> とは併用できません。</li>
+                <li><strong>上書き制限</strong>：<code>--output</code> に指定したファイルがすでに存在する場合はエラー終了します（新しいファイル名を指定してください）。</li>
+            </ul>
+        </section>
+
+        <section id="artemis-compat">
+            <h2>Artemis オンライン解析との互換性</h2>
+            <p>従来の E593 の <code>steering/online.tmpl.yaml</code> と <code>gr-decode online</code> の処理対応は次のとおりです。</p>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>従来の <code>online.tmpl.yaml</code> の要素</th><th><code>gr-decode online</code> での対応</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><code>inc/gr/str-online-tf.inc.yaml</code>（Redis 探索・ZMQ 受信・AMANEQ デコード・校正・プラ／VDC 処理・飛跡再構成）</td>
+                            <td><code>discover.sh</code>（Redis 探索）＋ <code>gr-decode</code>（ZMQ <code>SUB</code> 受信・デコード・校正・イベント構築・飛跡再構成）＋ <code>tools/artemis/exporter.hpp</code>（全 37 ブランチ相当の Artemis オブジェクト変換）</td>
+                        </tr>
+                        <tr>
+                            <td><code>inc/gr/tr_prm.yaml</code>（タイミングゲート・各種パラメータ）</td>
+                            <td><code>calib.conf</code>（<code>[detector] vdc_id_offsets</code>・<code>vdc_dt_ns</code>・<code>pl_coincidence_ns</code> 等）で指定</td>
+                        </tr>
+                        <tr>
+                            <td><code>TTreeProjectionProcessor</code>（<code>hist/gr/basic.hist.yaml</code>）</td>
+                            <td><code>gr-decode-artemis-online</code> が <code>--workdir</code> 配下の <code>hist/gr/basic.hist.yaml</code> をそのまま <code>art::TTreeProjection</code> で読み込み、循環バッファ <code>TTree</code> へ投影</td>
+                        </tr>
+                        <tr>
+                            <td><code>TTreeProjectionProcessor</code>（<code>hist/gr/correlations.hist.yaml</code>）</td>
+                            <td>同上（<code>--workdir</code> 配下の <code>hist/gr/correlations.hist.yaml</code> をそのまま読み込み投影）</td>
+                        </tr>
+                        <tr>
+                            <td><code>TMWDCCalibrationProcessor</code>（<code>MWDCCalibHists</code>）</td>
+                            <td><code>gr-decode-artemis-online</code> が <code>MWDCCalibHists/</code> ディレクトリ下に 4 面分（<code>vdc_gr_x1</code>〜<code>vdc_gr_u2</code>）のドリフト時間分布（<code>vdc_dt_ns</code> 範囲、5 bin/ns）を生成</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>そのまま使える Artemis 設定と、<code>gr-decode</code> 側で用意する設定</h3>
+            <ul>
+                <li><strong>既存の Artemis ファイルをそのまま流用</strong>：<code>--workdir</code>（または <code>ART_WORKDIR</code>）配下の <code>hist/gr/basic.hist.yaml</code>（内部で <code>hist/gr/pla/pla_gr.tmpl.hist.yaml</code> [<code>str</code>/<code>att</code>] と <code>hist/gr/vdc/vdc.hist.yaml</code> を include）および <code>hist/gr/correlations.hist.yaml</code>（<code>eff</code>・<code>correlations</code>・<code>psq_grx</code> グループ）。これらの include パスは <code>--workdir</code> 基準で解決されます。</li>
+                <li><strong><code>gr-decode</code> 側で用意する設定</strong>：<code>calib.conf</code>（<code>[detector] vdc_id_offsets</code> 必須、<code>[analysis] rf = true</code> 必須）、配線表（<code>gr.map</code>）、時刻校正表、X–t 表、<code>geometry.yaml</code> / <code>plane.yaml</code>。プロファイルは内蔵の <code>e593-full.artprofile</code>（全 37 ブランチ）が自動使用されます。</li>
+            </ul>
+
+            <h3>互換性の範囲と制約</h3>
+            <ul>
+                <li><strong>任意の steering YAML 実行機能ではない</strong>：実行対象は GR 用の <code>hist/gr/basic.hist.yaml</code>・<code>hist/gr/correlations.hist.yaml</code> と <code>MWDCCalibHists</code> に固定されています。</li>
+                <li><strong>デコードと飛跡再構成は <code>gr-decode</code> が担当</strong>：時刻校正のビン中央化（<code>+0.5</code>）や面外外挿飛跡の棄却など、<code>gr-decode</code> v2 の決定論的なアルゴリズムが使われます。</li>
+                <li><strong>Artemis 側の役割</strong>：<code>art::TTreeProjection</code> によるヒストグラム投影と ROOT <code>THttpServer</code> 表示に利用します。</li>
+                <li><strong>DAQ 操作は一切行わない</strong>：DAQ の開始・停止・リセットには関与しません。</li>
+                <li><strong>ヒストグラムのリセットと DAQ のリセットは別物</strong>：<code>resetAllHistogram</code>（または <code>SIGUSR1</code>）はモニター上のヒストグラム内容だけをクリアします（累積イベント数表示 <code>events</code> や DAQ 状態はリセットしません）。</li>
+                <li><strong>過負荷時のイベント破棄</strong>：最新表示を優先するため、投影待ちキューが 16 バッチに達すると最古のバッチを破棄します（<code>dropped_events</code> として集計）。受信直後の DQM キュー溢れは <code>dropped_messages</code> として集計されます。</li>
+                <li><strong>run 番号が取得できない配信での表示</strong>：run ヘッダーを持たない TIMEFRM 配信ではタイトルに <code>run=0</code> と表示されます。受信動作の確認は <code>events</code> の増加で行ってください。</li>
+                <li><strong>ローカルホスト限定の公開範囲</strong>：<code>THttpServer</code> は <code>?loopback&amp;ro</code> で起動するため、既定では同一マシン（<code>127.0.0.1</code>）からの閲覧・読み取り専用アクセスに限定されます。</li>
+                <li><strong>run 切替時の挙動</strong>：run が切り替わってもヒストグラムは自動リセットされません（必要に応じて <code>resetAllHistogram</code> で手動リセットします）。また配信元のアドレスが変わった場合は再起動が必要です。</li>
+            </ul>
+        </section>
+
+        <section id="tutorial">
+            <h2>チュートリアル（初めての利用手順）</h2>
+            <ol>
+                <li><strong>インストール</strong>：フル構成でビルド・インストールします（詳細は <a href="index.html#build">ビルド方法</a>）。
+                    <pre class="sourceCode bash"><code class="sourceCode bash">cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DGR_ENABLE_ROOT=ON -DGR_ENABLE_ONLINE=ON -DGR_ENABLE_ARTEMIS=ON
+cmake --build build -j2
+cmake --install build --prefix ./install
+source ./install/bin/thisgrdecode.sh</code></pre>
+                </li>
+                <li><strong>校正ファイルの準備</strong>：校正ディレクトリの <code>calib.conf</code> に <code>[detector] vdc_id_offsets = 0, 192, 400, 592</code>（E593 の例）と <code>[analysis] rf = true</code> があることを確認し、既定校正として登録します。
+                    <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode config set-calib /path/to/calib/</code></pre>
+                </li>
+                <li><strong>Artemis 解析ディレクトリの指定</strong>：<code>hist/gr/basic.hist.yaml</code> と <code>hist/gr/correlations.hist.yaml</code> を含むディレクトリを環境変数 <code>ART_WORKDIR</code> に設定します（毎回 <code>--workdir</code> で渡しても構いません）。
+                    <pre class="sourceCode bash"><code class="sourceCode bash">export ART_WORKDIR=/path/to/artemis/user/online</code></pre>
+                </li>
+                <li><strong>保存済み <code>.dat</code> での事前動作確認</strong>：実験ネットワークへ繋ぐ前に、手元の <code>.dat</code> でヒストグラムが生成できるか確認します。
+                    <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode online --replay run008027.dat --output test_monitor.root</code></pre>
+                </li>
+                <li><strong>オンラインモニターの起動</strong>：配信先自動取得（または <code>--endpoint</code> 指定）で起動します。必要に応じて <code>--output</code> を付けます。
+                    <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode online --output monitor_run.root</code></pre>
+                </li>
+                <li><strong>ブラウザでのヒストグラム表示</strong>：端末に <code>JSROOT http://127.0.0.1:5955/</code> と表示されたらブラウザで開き、左ツリーから例えば <code>vdc → hX</code> などを選択します。上部タイトルで <code>events</code>・<code>dropped_events</code> を確認できます。</li>
+                <li><strong>ヒストグラムのリセット</strong>：ブラウザ上で <code>resetAllHistogram</code> をクリック（または別端末から <code>kill -USR1 &lt;pid&gt;</code>、もしくは <code>/resetAllHistogram/cmd.json</code> へアクセス）すると全分布がクリアされます。</li>
+                <li><strong>正常終了と ROOT 保存</strong>：端末で <code>Ctrl+C</code> を押すと受信を停止し、キュー内の残イベントを投影し終えてから <code>--output</code> 指定ファイルへ保存して終了します。</li>
+            </ol>
+        </section>
+
+        <section id="troubleshoot">
+            <h2>トラブルシューティング</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>症状・メッセージ</th><th>主な原因と対処</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Redis に接続できない / <code>Use --endpoint or install redis-cli.</code></td>
+                            <td><code>redis-cli</code> が <code>PATH</code> にないか、<code>vmeserver1:6379</code> へ到達できません。<code>REDIS_CLI</code>・<code>E593_REDIS_HOST</code>・<code>E593_REDIS_PORT</code> を確認するか、<code>--endpoint tcp://HOST:PORT</code> で直接接続してください。</td>
+                        </tr>
+                        <tr>
+                            <td><code>Waiting for GR_FS/dqm/0...</code> のまま進まない</td>
+                            <td>Redis の DB 0 に <code>*GR_FS*dqm*0</code> キーが未登録です。配信側の起動を確認するか、既知の配信先を <code>--endpoint</code> で指定してください。</td>
+                        </tr>
+                        <tr>
+                            <td><code>Ambiguous GR_FS/dqm/0. Specify --endpoint.</code></td>
+                            <td>Redis 上に <code>*GR_FS*dqm*0</code> に一致するキーが複数存在します。使用する配信先を <code>--endpoint tcp://HOST:PORT</code> で明示してください。</td>
+                        </tr>
+                        <tr>
+                            <td>イベント数（<code>events</code>）が増えない</td>
+                            <td>配信先アドレス誤り・配信停止・接続パターン不一致（軽量モードで <code>PUSH</code> 配信に <code>--pull</code> を付け忘れた等）を確認してください。<code>run=0</code> 表示自体は TIMEFRM 配信では正常です。</td>
+                        </tr>
+                        <tr>
+                            <td>ブラウザからアクセスできない</td>
+                            <td><code>THttpServer</code> は <code>127.0.0.1</code>（ループバック）限定で待機します。同一 PC から <code>http://127.0.0.1:5955/</code> を開くか、別 PC から見る場合は SSH ポートフォワーディング（例：<code>ssh -L 5955:127.0.0.1:5955 host</code>）を使用してください。</td>
+                        </tr>
+                        <tr>
+                            <td><code>THttpServer could not start</code>（ポートが使用中）</td>
+                            <td>既定ポート（<code>5955</code> / <code>8080</code>）を別プロセスが使用しています。<code>--port 5956</code> など別のポートを指定してください。</td>
+                        </tr>
+                        <tr>
+                            <td>Artemis の共有ライブラリが見つからない</td>
+                            <td>ビルドと互換の <code>ROOTSYS</code>・<code>TARTSYS</code> を設定し、<code>source /path/to/install/bin/thisgrdecode.sh</code> を実行してください。追加の依存先は <code>GR_DECODE_LIBRARY_PATH</code> に指定します。</td>
+                        </tr>
+                        <tr>
+                            <td><code>E593 requires --workdir or ART_WORKDIR with hist/gr projections</code> / <code>cannot load ...</code></td>
+                            <td><code>--workdir</code>（または <code>ART_WORKDIR</code>）配下に <code>hist/gr/basic.hist.yaml</code>・<code>hist/gr/correlations.hist.yaml</code> や include 先 YAML がありません。正しい Artemis ユーザーディレクトリを指定してください。</td>
+                        </tr>
+                        <tr>
+                            <td><code>missing required [detector] vdc_id_offsets</code></td>
+                            <td><code>calib.conf</code> の <code>[detector]</code> に <code>vdc_id_offsets</code> がありません。<a href="guide-config.html#vdc-id-offsets">VDC 通し ID 設定</a>を参照して追記してください。</td>
+                        </tr>
+                        <tr>
+                            <td>ヒストグラムが期待した分布と異なる</td>
+                            <td>参照している <code>calib.conf</code>・<code>gr.map</code>・X–t 表・<code>vdc_dt_ns</code>・オンライン用 YAML のカット条件（例：角度ゲート幅の違い）を確認してください。軽量モードでは <code>--debug</code> で使用した校正パスを確認できます。</td>
+                        </tr>
+                        <tr>
+                            <td><code>dropped_events</code> や <code>dropped_messages</code> が増加する</td>
+                            <td>受信レートに対して投影処理またはブラウザ描画が追いついていません。不要なブラウザタブを閉じる、または軽量モード（<code>gr-decode online tcp://HOST:PORT</code>）や <code>--save</code> 併用を検討してください。</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="verification">
+            <h2>ローカル検証結果の例</h2>
+            <p>実験ネットワークへ接続せず、保存済みデータ <strong>E593 run 8027（8,601 イベント）</strong> を用いて、ローカルの模擬 Redis＋ZeroMQ 配信（ループバック）とオフライン再生（<code>--replay</code>）を比較検証した結果は以下のとおりです。</p>
+            <ul>
+                <li><strong>生成ヒストグラム数</strong>：136 ヒストグラム（<code>basic.hist.yaml</code>・<code>correlations.hist.yaml</code>・<code>MWDCCalibHists</code> 4 分布）。</li>
+                <li><strong>模擬オンライン配信 vs オフライン再生</strong>：136 ヒストグラムすべてでアンダーフロー・オーバーフローを含む全ビンおよびエントリー数が完全一致。受信後のイベント破棄（<code>dropped_events</code> / <code>dropped_messages</code>）は 0 件。</li>
+                <li><strong>リセット動作</strong>：模擬配信中の HTTP <code>/resetAllHistogram/cmd.json</code> 呼び出しで全ヒストグラムがクリアされることを確認済み。</li>
+                <li><strong>旧 Artemis 保存ファイル（<code>run8027_gr.hist.root</code>）との比較</strong>：136 ヒストグラムすべてのパス名・ROOT クラス型・軸ビン境界が一致し、106 / 136 ヒストグラムでエントリー数が一致しました。残る 30 ヒストグラムの差は、オンライン用 YAML の角度ゲート条件（例：<code>fabs(vdc_gr.fA - 0.04) &lt; 0.005</code>、保存用設定は <code>0.01</code>）や校正マップ・再構成アルゴリズムの違いによるものであり、旧 Artemis 保存ファイルとの完全な数値一致を保証するものではありません。</li>
+            </ul>
+            <p class="note">上記はローカルの模擬配信およびファイル再生による検証結果です。実験ネットワーク上の実機配信（実レートでの処理性能・長時間安定性・実 Redis 連携）は別途現地環境での確認が必要です。</p>
+        </section>
+    </main>
+</div>
+
+<footer class="site-footer">gr-decode ユーザーマニュアル（v2.0.0）</footer>
+</body>
+</html>

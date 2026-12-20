@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="RCNP Grand Raiden データ変換・再構成ツール gr-decode のユーザーマニュアル">
+    <title>はじめに | gr-decode マニュアル</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">本文へ移動</a>
+
+<header class="site-header sticky-header">
+    <a class="brand" href="index.html">gr-decode マニュアル</a>
+    <nav aria-label="マニュアル一覧">
+        <a href="index.html" aria-current="page">はじめに</a>
+        <a href="guide-cli.html">コマンド</a>
+        <a href="guide-config.html">設定（calib.conf）</a>
+        <a href="guide-outputs.html">ROOT 出力</a>
+        <a href="guide-online.html">オンライン監視</a>
+        <a href="api/index.html">C++17 API</a>
+    </nav>
+</header>
+
+<div class="layout">
+    <aside class="sidebar">
+        <nav class="page-toc" aria-label="このページの目次">
+            <strong>このページ</strong>
+            <ul>
+                <li><a href="#quickstart">クイックスタート</a></li>
+                <li><a href="#tasks">目的別の使い方</a></li>
+                <li><a href="#formats">ファイル形式の流れ</a></li>
+                <li><a href="#build">ビルド方法</a></li>
+            </ul>
+        </nav>
+    </aside>
+
+    <main id="main" tabindex="-1">
+        <p class="breadcrumb">gr-decode &gt; はじめに</p>
+        <h1>gr-decode ユーザーマニュアル</h1>
+        <p class="lead">RCNP Grand Raiden（GR）の NestDAQ 生データから、解析用の ROOT ファイル（<code>.root</code>）や Tamii 形式（<code>.bld</code>）を作成するツールです。VDC の X–t 校正、焦点面のエネルギー分解能評価、実験中のオンライン監視、C++17 解析プログラムへの直接組み込みまで <code>gr-decode</code> で一貫して行えます。</p>
+
+        <section id="quickstart">
+            <h2>クイックスタート</h2>
+            <p>NestDAQ の生データ（<code>.dat</code>）から ROOT ファイルを作り、分解能を確認するまでの基本手順です。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash"><span class="co"># 0. 既定の校正ディレクトリを一度だけ登録する（以降の --calib を省略可）</span>
+gr-decode config set-calib calib/
+
+<span class="co"># 1. 生データを中間形式 (.grd) に変換する</span>
+gr-decode convert run008027.dat run8027.grd --jobs 4
+
+<span class="co"># 2. Run 番号やイベント数を確認する（複数ファイルの同時指定も可）</span>
+gr-decode inspect run8027.grd
+
+<span class="co"># 3. ROOT ファイルを作成する（標準ヒストグラム群 hist/ も同時収録）</span>
+gr-decode convert run8027.grd run8027.root
+
+<span class="co"># 4. 焦点面のエネルギー分解能を評価し、確認用の図を保存する（.grd / .dat の直接指定も可）</span>
+gr-decode eval run8027.root --auto-corr --holdout --plot res8027.pdf</code></pre>
+            <p><code>convert</code> や <code>xt</code> は正常に終了したとき何も表示しません。イベント数や飛跡数を確認したいときは <code>--debug</code> を付けて実行します。</p>
+        </section>
+
+        <section id="tasks">
+            <h2>目的別の使い方</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>目的</th><th>コマンド・設定</th><th>参照先</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>既定の校正ディレクトリを登録・確認する（<code>--calib</code> 省略）</td>
+                            <td class="nowrap"><code>gr-decode config</code></td>
+                            <td><a href="guide-cli.html#config">コマンド: config</a></td>
+                        </tr>
+                        <tr>
+                            <td>ファイルの Run 番号やイベント数を確認する</td>
+                            <td class="nowrap"><code>gr-decode inspect</code></td>
+                            <td><a href="guide-cli.html#inspect">コマンド: inspect</a></td>
+                        </tr>
+                        <tr>
+                            <td>データ形式を変換する（<code>.dat</code> → <code>.grd</code> → <code>.root</code> / <code>.bld</code>）</td>
+                            <td class="nowrap"><code>gr-decode convert</code></td>
+                            <td><a href="guide-cli.html#convert">コマンド: convert</a></td>
+                        </tr>
+                        <tr>
+                            <td>データから VDC の X–t 校正表を作成する</td>
+                            <td class="nowrap"><code>gr-decode xt</code></td>
+                            <td><a href="guide-cli.html#xt">コマンド: xt</a></td>
+                        </tr>
+                        <tr>
+                            <td>焦点面のエネルギー分解能や角度収差を評価する</td>
+                            <td class="nowrap"><code>gr-decode eval</code></td>
+                            <td><a href="guide-cli.html#eval">コマンド: eval</a></td>
+                        </tr>
+                        <tr>
+                            <td>実験中のデータを受信してブラウザで監視する（Artemis JSROOT / 軽量 DQM / オフライン再生）</td>
+                            <td class="nowrap"><code>gr-decode online</code></td>
+                            <td><a href="guide-online.html">オンライン監視</a></td>
+                        </tr>
+                        <tr>
+                            <td>既存の Artemis 前提コード向けの ROOT ファイルを作る</td>
+                            <td class="nowrap"><code>gr-decode-artemis</code></td>
+                            <td><a href="guide-outputs.html#artemis">Artemis 互換出力</a></td>
+                        </tr>
+                        <tr>
+                            <td>ドリフト時間ゲート・角度ゲート・ヒストグラム軸を変更する</td>
+                            <td class="nowrap"><code>calib.conf</code></td>
+                            <td><a href="guide-config.html">設定（calib.conf）</a></td>
+                        </tr>
+                        <tr>
+                            <td><code>.root</code> を作らず自分の C++17 解析に組み込む</td>
+                            <td class="nowrap"><code>&lt;gr/decode.hpp&gt;</code></td>
+                            <td><a href="api/index.html">C++17 API リファレンス</a></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="formats">
+            <h2>ファイル形式の流れ</h2>
+            <p>中間形式として <code>.grd</code> を定義しています。生データ（<code>.dat</code>）を一度 <code>.grd</code> に変換しておくと、空フレームが省かれてサイズが小さくなるため、以降の解析・再解析が高速になります。<code>.dat</code> から直接 <code>.root</code> や <code>.bld</code> を作った場合も、<code>.grd</code> を経由した場合と結果は一致します。</p>
+
+            <figure class="figure-wrap">
+                <svg viewBox="0 0 820 390" role="img" aria-label="gr-decode で扱うファイル形式の変換関係図">
+                    <defs>
+                        <marker id="arr-gray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+                            <path d="M 1 1.2 L 9 5 L 1 8.8 z" fill="#4b5a6e"/>
+                        </marker>
+                        <marker id="arr-dash" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                            <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#94a3b8"/>
+                        </marker>
+                    </defs>
+
+                    <rect x="0" y="350" width="820" height="40" fill="#f8fafc"/>
+                    <line x1="0" y1="350" x2="820" y2="350" stroke="#e2e8f0" stroke-width="1"/>
+
+                    <!-- 直接変換（破線） -->
+                    <path d="M 270 49 C 80 49, 60 135, 60 264" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr-dash)"/>
+                    <path d="M 550 49 C 740 49, 760 135, 760 264" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr-dash)"/>
+
+                    <!-- .dat -> .grd -->
+                    <line x1="410" y1="80" x2="410" y2="137" stroke="#4b5a6e" stroke-width="2" marker-end="url(#arr-gray)"/>
+                    <text x="424" y="106" font-size="11.5" font-weight="600" fill="#334155">空フレーム除去・圧縮</text>
+                    <text x="424" y="123" font-size="11" fill="#64748b">トリガー窓・HBF 整列</text>
+
+                    <!-- .grd -> .root -->
+                    <path d="M 270 180 Q 145 186 138 264" fill="none" stroke="#4b5a6e" stroke-width="2" marker-end="url(#arr-gray)"/>
+                    <text x="174" y="226" font-size="11.5" font-weight="600" fill="#334155">校正必須</text>
+
+                    <!-- .grd -> .bld -->
+                    <line x1="410" y1="208" x2="410" y2="264" stroke="#4b5a6e" stroke-width="2" marker-end="url(#arr-gray)"/>
+                    <text x="422" y="240" font-size="11.5" font-weight="600" fill="#334155">校正必須（出力専用）</text>
+
+                    <!-- .grd -> Artemis .root -->
+                    <path d="M 550 180 Q 675 186 682 264" fill="none" stroke="#4b5a6e" stroke-width="2" marker-end="url(#arr-gray)"/>
+                    <text x="646" y="226" font-size="11.5" font-weight="600" text-anchor="end" fill="#334155">別ツール（任意）</text>
+
+                    <!-- ノード: .dat / .grraw -->
+                    <rect x="270" y="18" width="280" height="62" rx="8" fill="#f4f6f9" stroke="#8a99ad" stroke-width="1.6"/>
+                    <text x="410" y="44" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15.5" font-weight="700" text-anchor="middle" fill="#1e293b">.dat / .grraw</text>
+                    <text x="410" y="65" font-size="11.5" text-anchor="middle" fill="#526071">NestDAQ 生データ / オンライン保存</text>
+
+                    <!-- ノード: .grd -->
+                    <rect x="270" y="144" width="280" height="64" rx="8" fill="#eef7fd" stroke="#3b8ec6" stroke-width="2"/>
+                    <text x="410" y="171" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="16.5" font-weight="700" text-anchor="middle" fill="#0f4c75">.grd</text>
+                    <text x="410" y="192" font-size="11.5" text-anchor="middle" fill="#36617d">GR イベントデータ（Zstd 圧縮・索引付き）</text>
+
+                    <!-- ノード: .root -->
+                    <rect x="26" y="270" width="210" height="62" rx="8" fill="#eff9f2" stroke="#4b9e68" stroke-width="1.6"/>
+                    <text x="131" y="296" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15.5" font-weight="700" text-anchor="middle" fill="#1b5e34">.root</text>
+                    <text x="131" y="317" font-size="11.5" text-anchor="middle" fill="#3a6b4c">統一解析 ROOT（tree + hist/）</text>
+
+                    <!-- ノード: .bld -->
+                    <rect x="305" y="270" width="210" height="62" rx="8" fill="#fef8ec" stroke="#c98a2c" stroke-width="1.6"/>
+                    <text x="410" y="296" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="15.5" font-weight="700" text-anchor="middle" fill="#7a4d09">.bld</text>
+                    <text x="410" y="317" font-size="11.5" text-anchor="middle" fill="#7f6234">Tamii 形式（BLD1+MT）</text>
+
+                    <!-- ノード: Artemis .root -->
+                    <rect x="584" y="270" width="210" height="62" rx="8" fill="#f4f2fc" stroke="#7463c2" stroke-width="1.6"/>
+                    <text x="689" y="296" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="14.5" font-weight="700" text-anchor="middle" fill="#3b2d7a">Artemis .root</text>
+                    <text x="689" y="317" font-size="11.5" text-anchor="middle" fill="#5a5087">gr-decode-artemis（TClonesArray）</text>
+
+                    <!-- 凡例 -->
+                    <line x1="28" y1="370" x2="56" y2="370" stroke="#4b5a6e" stroke-width="2" marker-end="url(#arr-gray)"/>
+                    <text x="66" y="374" font-size="11" fill="#334155">標準経路（.grd 経由）</text>
+
+                    <line x1="210" y1="370" x2="240" y2="370" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arr-dash)"/>
+                    <text x="250" y="374" font-size="11" fill="#475569">.dat / .grraw からの直接変換（.grd 経由と結果は一致。.bld への直接変換も可能）</text>
+                </svg>
+                <figcaption class="figure-caption">図: <code>gr-decode</code> で対応するファイル形式の変換経路</figcaption>
+            </figure>
+
+            <ul>
+                <li><strong><code>.root</code>（統一解析 ROOT）</strong>：通常の解析や <code>gr-decode eval</code> に使います。独自クラスを含まないため素の ROOT でそのまま開けます。既定は 1 イベント 1 行の固定長テーブル（代表飛跡・プラスチック・RF サマリ）と標準ヒストグラム群（<code>hist/</code>）で、<code>--all-tracks</code> や <code>--full</code> で全配列を追加できます。</li>
+                <li><strong><code>.bld</code>（Tamii 形式・出力専用）</strong>：従来の <code>wsana</code> 等に渡すための BLD1+MT ファイルを作成します。<code>calib.conf</code> の <code>bld_vdc_offset_ns</code> で VDC の時間オフセットを調整できます。</li>
+                <li><strong>Artemis 互換 <code>.root</code>（別ツール）</strong>：Artemis 導入環境で <code>-DGR_ENABLE_ARTEMIS=ON</code> としてビルドした <code>gr-decode-artemis</code> を使うと、既存の Artemis 前提コードがそのまま読める <code>TClonesArray</code> 入り ROOT ファイルを生成できます。</li>
+            </ul>
+        </section>
+
+        <section id="build">
+            <h2>ビルド方法と依存関係</h2>
+            <p>C++17 コンパイラと <code>Zstandard</code> の開発パッケージ（Ubuntu では <code>libzstd-dev</code>）が必須です。ROOT と ZeroMQ は環境に導入されていれば自動で有効になります（既定 <code>AUTO</code>）。</p>
+
+            <h3>CMake ビルドオプション</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>オプション</th><th>既定値</th><th>内容</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td class="nowrap"><code>GR_ENABLE_ROOT</code></td><td><code>AUTO</code></td><td>統一 <code>.root</code> 出力と <code>eval</code> の有効化（<code>AUTO</code> / <code>ON</code> / <code>OFF</code>）</td></tr>
+                        <tr><td class="nowrap"><code>GR_ENABLE_ONLINE</code></td><td><code>AUTO</code></td><td>ZeroMQ オンライン受信・軽量 HTTP ダッシュボードの有効化（<code>AUTO</code> / <code>ON</code> / <code>OFF</code>）</td></tr>
+                        <tr><td class="nowrap"><code>GR_ENABLE_ARTEMIS</code></td><td><code>OFF</code></td><td><code>tools/artemis/</code>（<code>gr-decode-artemis</code>・条件充足時は <code>gr-decode-artemis-online</code>）のビルド</td></tr>
+                        <tr><td class="nowrap"><code>GR_BUILD_CLI</code></td><td><code>ON</code></td><td><code>gr-decode</code> CLI 実行ファイルのビルド</td></tr>
+                        <tr><td class="nowrap"><code>GR_BUILD_TESTS</code></td><td><code>ON</code></td><td>単体テストおよび CLI 結合テストのビルド</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>構成別の必要ライブラリと利用可能な機能</h3>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr><th>構成</th><th>主な CMake 指定</th><th>必要なライブラリ・ツール</th><th>利用可能な機能</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>1. 最小構成</td>
+                            <td><code>-DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF</code></td>
+                            <td>C++17、Threads、<code>Zstandard</code>（<code>libzstd</code>）</td>
+                            <td><code>.dat/.grraw → .grd → .bld</code>、<code>inspect</code>、<code>xt</code>、<code>config</code>、C++17 API（Layers 1–3）</td>
+                        </tr>
+                        <tr>
+                            <td>2. ROOT 対応構成</td>
+                            <td><code>-DGR_ENABLE_ROOT=ON -DGR_ENABLE_ONLINE=OFF</code></td>
+                            <td>上記 ＋ CERN ROOT（Core/RIO/Tree/Hist/MathCore/Gpad/Graf）</td>
+                            <td>上記 ＋ 統一 <code>.root</code> 出力、<code>eval</code>（収差補正・図出力）</td>
+                        </tr>
+                        <tr>
+                            <td>3. ZeroMQ オンライン構成</td>
+                            <td><code>-DGR_ENABLE_ONLINE=ON</code></td>
+                            <td>最小構成 ＋ <code>ZeroMQ</code>（<code>libzmq</code>）</td>
+                            <td>上記 ＋ 軽量オンラインモニター（<code>gr-decode online tcp://HOST:PORT</code>・<code>--save</code>）</td>
+                        </tr>
+                        <tr>
+                            <td>4. Artemis 互換 ROOT 出力構成</td>
+                            <td><code>-DGR_ENABLE_ROOT=ON -DGR_ENABLE_ARTEMIS=ON</code></td>
+                            <td>ROOT 対応構成 ＋ <code>TARTSYS</code>（Artemis: <code>artshare</code>・<code>artcont</code>・<code>catloop</code>・<code>catcore</code>）</td>
+                            <td>上記 ＋ <code>gr-decode-artemis</code>（全 37 ブランチ Artemis 互換 <code>.root</code> 出力）</td>
+                        </tr>
+                        <tr>
+                            <td>5. Artemis オンライン含むフル構成</td>
+                            <td><code>-DGR_ENABLE_ROOT=ON -DGR_ENABLE_ONLINE=ON -DGR_ENABLE_ARTEMIS=ON</code></td>
+                            <td>上記すべて ＋ Linux ＋ ROOT <code>RHTTP</code>・<code>TreePlayer</code> ＋ Artemis <code>arthist</code>（<code>TTreeProjection.h</code>）＋ 実行時 <code>ART_WORKDIR</code>（自動取得時は Bash・<code>redis-cli</code>・<code>timeout</code>）</td>
+                            <td>全機能 ＋ <code>gr-decode-artemis-online</code>（<code>gr-decode online</code> による E593 JSROOT 監視・<code>--replay</code>）</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>フル構成のビルドとインストール例</h3>
+            <pre class="sourceCode bash"><code class="sourceCode bash">cmake -S . -B build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DGR_ENABLE_ROOT=ON \
+  -DGR_ENABLE_ONLINE=ON \
+  -DGR_ENABLE_ARTEMIS=ON
+
+cmake --build build -j
+cmake --install build --prefix ./install
+source ./install/bin/thisgrdecode.sh
+gr-decode --version</code></pre>
+            <p>インストール先を移動するときは <code>bin</code>、<code>lib</code>、<code>include</code>、<code>share</code> を含むディレクトリをまとめてコピーしてください。移動後の Bash で <code>source /path/to/install/bin/thisgrdecode.sh</code> を実行します。外部ライブラリは配布先でも必要です。<a href="guide-config.html#env-vars">依存ライブラリと個人設定</a>を確認してください。</p>
+            <p class="note"><strong>一部の実行ファイルが生成されない場合の条件と確認方法</strong>：<code>GR_ENABLE_ARTEMIS=ON</code> であっても、<code>GR_ONLINE_ACTIVE</code>（ZeroMQ）、<code>ROOT::RHTTP</code>、<code>$TARTSYS/lib/libarthist</code>、<code>$TARTSYS/include/TTreeProjection.h</code> のいずれかが欠けている場合はエラーにはならず、<code>gr-decode-artemis</code> のみがビルドされて <code>gr-decode-artemis-online</code> は生成されません（また <code>gr-decode online</code> からの自動起動連携は Linux 専用です）。ビルド後に <code>ls build/tools/artemis/gr-decode-artemis-online</code>（インストール後は <code>install/bin/gr-decode-artemis-online</code> と <code>install/share/gr-decode/discover.sh</code>）が存在するか確認してください。</p>
+        </section>
+    </main>
+</div>
+
+<footer class="site-footer">gr-decode ユーザーマニュアル（v2.0.0）</footer>
+</body>
+</html>

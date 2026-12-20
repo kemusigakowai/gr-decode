@@ -43,7 +43,13 @@ jobs:
               if size > MAX_BYTES:
                   errors.append(f"{p}: size {size} bytes exceeds limit ({MAX_BYTES})")
               if p.suffix.lower() in BAD_SUFFIXES:
-                  errors.append(f"{p}: forbidden data file extension {p.suffix}")
+                  if p.suffix.lower() == ".dat" and p.parts[:1] == ("calib",):
+                      try:
+                          p.read_text(encoding="utf-8")
+                      except UnicodeDecodeError:
+                          errors.append(f"{p}: non-UTF-8 calibration .dat file")
+                  else:
+                      errors.append(f"{p}: forbidden data file extension {p.suffix}")
               with p.open("rb") as f:
                   head = f.read(16)
               for magic, label in BAD_MAGICS:

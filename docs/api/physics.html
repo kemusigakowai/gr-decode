@@ -38,7 +38,7 @@
     <main id="main" tabindex="-1">
         <p class="breadcrumb"><a href="../index.html">gr-decode</a> &gt; <a href="index.html">C++17 API</a> &gt; Layer 3: 物理解析・BLD</p>
         <h1>Layer 3: 物理解析・X–t 校正・BLD 出力 API</h1>
-        <p class="lead">標準の飛跡再構成から、ドリフト距離まで任せて自前のフィットへ渡す段階別利用、さらに <code>.bld</code> 書き出しまでを 1 つの一貫した API で扱えます。</p>
+        <p class="lead">標準の飛跡再構成から、ドリフト距離まで任せて自前のフィットへ渡す段階別利用、さらに <code>.bld</code> 書き出しまでをまとめて扱えます。</p>
 
         <section id="event-view">
             <h2>高水準ストリーミング API（<code>&lt;gr/api.hpp&gt;</code>）</h2>
@@ -67,7 +67,8 @@ gr::for_each_event(<span class="st">"run8027.dat"</span>, cfg, [&amp;](gr::Event
                         <tr><td class="nowrap"><code>reference_count()</code></td><td>基準プラスチックの同時計数ペア数</td></tr>
                         <tr><td class="nowrap"><code>best_track()</code></td><td><code>const Track*</code>（<code>track_id == 1</code> の中で <code>ssr</code> 最小の代表飛跡。なければ <code>nullptr</code>）</td></tr>
                         <tr><td class="nowrap"><code>plastic_summary()</code></td><td><code>PlasticSummary</code>（PS1..PS3 直結・減衰のペア数・TOT 幾何平均・時間差・RF 時刻差）</td></tr>
-                        <tr><td class="nowrap"><code>raw_hits()</code> / <code>signals()</code> / <code>plane_hits()</code> / <code>clusters()</code> / <code>members()</code> / <code>tracks()</code></td><td>各段階の結果への読み取り専用 <code>Span</code>（無効化した段階は空）</td></tr>
+                        <tr><td class="nowrap"><code>boards()</code> / <code>raw_hits()</code> / <code>signals()</code> / <code>plane_hits()</code> / <code>clusters()</code> / <code>members()</code> / <code>tracks()</code></td><td>各段階の結果への読み取り専用 <code>Span</code>（無効化した段階は空）</td></tr>
+                        <tr><td class="nowrap"><code>track_cluster(track_idx, k)</code> / <code>cluster_members(c)</code> / <code>member_hit(m)</code></td><td>イベント内の飛跡・クラスタ・メンバー・ヒット間の参照（無効化・削除済みの段階を参照すると <code>std::out_of_range</code>）</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -94,7 +95,7 @@ gr::for_each_event(<span class="st">"run8027.dat"</span>, cfg, [&amp;](gr::Event
                             <td>PS1..PS3 直結・減衰の左右同時計数ペアと、一意な基準時刻に最も近い RF 時刻差を 1 パスで集計します。</td>
                         </tr>
                         <tr>
-                            <td><code>clusterize_plane(plane, hits, opts, out_clusters, out_members)</code></td>
+                            <td><code>clusterize_plane(plane, plane_hits, opts, out_clusters, out_members, member_base_offset = 0)</code></td>
                             <td>1 面分の <code>PlaneHit</code> から中心化最小二乗法でクラスタを生成します。</td>
                         </tr>
                         <tr>
@@ -102,7 +103,7 @@ gr::for_each_event(<span class="st">"run8027.dat"</span>, cfg, [&amp;](gr::Event
                             <td>4 面のクラスタから焦点面飛跡（<code>x_mm</code>・<code>y_mm</code>・<code>a_slope</code>・<code>b_slope</code>・非クランプ <code>ssr</code>・運動量）を計算します。</td>
                         </tr>
                         <tr>
-                            <td><code>run_streaming_pipeline(path, calib, bopts, popts, batch_size, on_batch)</code></td>
+                            <td><code>run_streaming_pipeline(input_path, calib, builder_opts, pipe_opts, micro_batch_events = 2048, on_micro_batch = {}, allow_truncated_recovery = false)</code></td>
                             <td>Layer 2 の <code>stream_event_batches</code> と <code>GrPipelineSession</code> を結合して実行し、<code>StreamingRunResult</code> を返します。</td>
                         </tr>
                     </tbody>
@@ -113,17 +114,17 @@ gr::for_each_event(<span class="st">"run8027.dat"</span>, cfg, [&amp;](gr::Event
         <section id="structs">
             <h2>主要データ構造（<code>&lt;gr/event.hpp&gt;</code>）</h2>
             <ul>
-                <li><code>Track</code>：<code>x_mm</code>、<code>y_mm</code>、<code>a_slope</code>（<code>dx/dz</code>）、<code>b_slope</code>（<code>dy/dz</code>）、<code>thx_deg()</code>、<code>thy_deg()</code>、<code>ssr</code>（非クランプ）、<code>track_id</code>（<code>1</code> が良フィット）、<code>reference_ns</code>、<code>cluster_pos_wire[4]</code>（0 始まり）、<code>delta_percent</code>（<code>x_mm / focal_dispersion_mm_per_pct</code>）、<code>momentum_mev_c</code>、<code>kinetic_energy_mev</code>。</li>
+                <li><code>Track</code>：<code>x_mm</code>、<code>y_mm</code>、<code>a_slope</code>（<code>dx/dz</code>）、<code>b_slope</code>（<code>dy/dz</code>）、<code>thx_deg()</code>、<code>thy_deg()</code>、<code>ssr</code>（非クランプ）、<code>track_id</code>（<code>ssr &lt; track_max_ssr</code> かつ 4 面の交点がすべて <code>[-0.5, nwire - 0.5]</code> 内なら <code>1</code>、それ以外は <code>-1</code>）、<code>reference_ns</code>、<code>cluster_pos_wire[4]</code>（0 始まり）、<code>delta_percent</code>（<code>x_mm / focal_dispersion_mm_per_pct</code>）、<code>momentum_mev_c</code>、<code>kinetic_energy_mev</code>。</li>
                 <li><code>PlasticSummary</code>：<code>npair[3]</code>、<code>tot_geo_ns[3]</code>、<code>tdiff_ns[3]</code>、<code>att_npair[3]</code>、<code>att_tot_geo_ns[3]</code>、<code>rf_nhit</code>、<code>rf_time_ns</code>（すべて未成立時は <code>NaN</code>）。</li>
                 <li><code>PlaneHit</code>：<code>plane</code>（<code>0..3</code>）、<code>wire</code>（0 始まり）、<code>dt_ns</code>、<code>tot_ns</code>、<code>drift_mm</code>、<code>reference_ns</code>。</li>
-                <li><code>Cluster</code>：<code>plane</code>、<code>pos_wire</code>（0 始まり）、<code>angle</code>、<code>reference_ns</code>、<code>member_begin</code> / <code>member_end</code>。</li>
+                <li><code>Cluster</code>：<code>plane</code>、<code>pos_wire</code>（0 始まり）、<code>angle</code>（<code>cluster_pitch_factor / slope</code> の無次元比。度単位ではなく、統一 <code>.root</code> の <code>--full</code> 出力における <code>cluster_slope_ratio</code> および Artemis の <code>HitAngle</code> に対応）、<code>reference_ns</code>、<code>member_begin</code> / <code>member_end</code>。</li>
             </ul>
         </section>
 
         <section id="xt-api">
             <h2>X–t 校正 API（<code>&lt;gr/xt_calib.hpp&gt;</code>）</h2>
             <ul>
-                <li><code>generate_and_evaluate_xt_streaming(input_paths, calib, popts, method, batch_size)</code>：複数 Run から 80/20 ホールドアウト評価つきで 4 面の <code>DriftTable</code> を推定します。</li>
+                <li><code>XtCalibrationResult generate_and_evaluate_xt_streaming(input_paths, const DetectorCalib&amp; baseline_calib, const XtGenConfig&amp; cfg = {}, std::size_t micro_batch_events = 2048)</code>：単一の <code>fs::path</code> と <code>Span&lt;const fs::path&gt;</code> の両オーバーロードがあり、複数 Run から 80/20 ホールドアウト評価つきで 4 面の <code>DriftTable</code> を推定します（<code>method</code> や <code>eval_pipeline_opts</code> は <code>XtGenConfig</code> で指定します）。</li>
                 <li><code>save_xt_tables(result, out_dir, allow_overwrite = false, protected_paths = {})</code>：<code>x1.dat</code>〜<code>u2.dat</code> を書き出します（<code>protected_paths</code> に含まれる実体への上書きは <code>allow_overwrite = true</code> でも拒否します）。</li>
             </ul>
         </section>

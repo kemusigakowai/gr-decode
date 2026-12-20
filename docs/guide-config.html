@@ -126,6 +126,7 @@ hbf_order = true                   <span class="co"># 窓が HBF 境界をまた
                     </tbody>
                 </table>
             </div>
+            <p><code>vdc_tcal.dat</code>・<code>pla_str_tcal.dat</code>・<code>pla_att_tcal.dat</code>・<code>rf_tcal.dat</code> が存在しない場合は、旧 Artemis 形式のファイル名（<code>vdc_gr_str.ch2ns.dat</code>・<code>pla_gr_str_ch2ns.dat</code>・<code>pla_gr_att_ch2ns.dat</code>・<code>ch2ns.dat</code>）を自動で認識します。</p>
         </section>
 
         <section id="vdc-id-offsets">
@@ -153,17 +154,17 @@ vdc_id_offsets = 0, 192, 400, 592  <span class="co"># E593 の設定例（X1, U1
                     </ul>
                 </li>
             </ul>
-            <p>E593 の設定例（<code>vdc_id_offsets = 0, 192, 400, 592</code>）における対応関係は次のとおりです（この数値は設定例であり、設定ファイル上で必ず明記します）。</p>
+            <p>次は E593 の設定例（<code>vdc_id_offsets = 0, 192, 400, 592</code>）での対応関係です（この数値は一例のため、各実験の設定ファイルで必ず明記します）。</p>
             <div class="table-wrap">
                 <table>
                     <thead>
                         <tr><th>面</th><th>ワイヤ本数</th><th>ローカル番号（0 始まり）</th><th>通し ID（E593 設定例）</th><th>Artemis 面別 <code>DetID</code>（1 始まり）</th></tr>
                     </thead>
                     <tbody>
-                        <tr><td><code>X1</code></td><td>192</td><td><code>0 ～ 191</code></td><td><code>0 ～ 191</code></td><td><code>1 ～ 192</code></td></tr>
-                        <tr><td><code>U1</code></td><td>208</td><td><code>0 ～ 207</code></td><td><code>192 ～ 399</code></td><td><code>1 ～ 208</code></td></tr>
-                        <tr><td><code>X2</code></td><td>192</td><td><code>0 ～ 191</code></td><td><code>400 ～ 591</code></td><td><code>1 ～ 192</code></td></tr>
-                        <tr><td><code>U2</code></td><td>208</td><td><code>0 ～ 207</code></td><td><code>592 ～ 799</code></td><td><code>1 ～ 208</code></td></tr>
+                        <tr><td><code>X1</code></td><td>192</td><td><code>0..191</code></td><td><code>0..191</code></td><td><code>1..192</code></td></tr>
+                        <tr><td><code>U1</code></td><td>208</td><td><code>0..207</code></td><td><code>192..399</code></td><td><code>1..208</code></td></tr>
+                        <tr><td><code>X2</code></td><td>192</td><td><code>0..191</code></td><td><code>400..591</code></td><td><code>1..192</code></td></tr>
+                        <tr><td><code>U2</code></td><td>208</td><td><code>0..207</code></td><td><code>592..799</code></td><td><code>1..208</code></td></tr>
                     </tbody>
                 </table>
             </div>
@@ -172,7 +173,7 @@ vdc_id_offsets = 0, 192, 400, 592  <span class="co"># E593 の設定例（X1, U1
         <section id="gr-map">
             <h2>配線表（<code>gr.map</code>）の書式</h2>
             <p><code>gr.map</code> は「検出器・要素・GEO・物理チャンネル」の 4 列を空白区切りで書きます（<code>#</code> 以降はコメント）。同じ論理要素や同じ GEO・チャンネルの重複は読み込み時にエラーになります。</p>
-            <pre><code>vdc.x1       0-15   0x2a1   0-15
+            <pre class="sourceCode text"><code class="sourceCode text">vdc.x1       0-15   0x2a1   0-15
 vdc.x1      16-31   0x2a1   32-47
 pla_str.ps1  L-R    0x2a9   10-11
 pla_att.ps1  L      0x2a9   42
@@ -211,15 +212,15 @@ rf           0      0x2a9   5</code></pre>
 
             <h3>別ディレクトリに設定ファイルを置いたときの具体例</h3>
             <p>次のようにディレクトリが分かれているとします。</p>
-            <pre><code>/data/
-├── calib/                    <span class="co">← 校正ディレクトリ (calib_dir)</span>
+            <pre class="sourceCode text"><code class="sourceCode text">/data/
+├── calib/                    ← 校正ディレクトリ (calib_dir)
 │   ├── calib.conf
 │   ├── gr.map
 │   └── alt/
 │       └── vdc_test.map
 └── work/
-    ├── full.conf             <span class="co">← --calib /data/work/full.conf で指定</span>
-    └── xt_new/               <span class="co">← gr-decode xt の出力先</span></code></pre>
+    ├── full.conf             ← --calib /data/work/full.conf で指定
+    └── xt_new/               ← gr-decode xt の出力先</code></pre>
 
             <p>この <code>/data/work/full.conf</code> の中で相対パスを書くと、コマンドをどこ（例：<code>/tmp</code>）から実行しても次のように解釈されます。</p>
             <pre class="sourceCode ini"><code class="sourceCode ini"><span class="sc">[detector]</span>
@@ -255,7 +256,7 @@ map = alt/vdc_test.map        <span class="co"># /data/calib/ の中       → /
                         <tr>
                             <td class="nowrap"><code>vdc_id_offsets</code></td>
                             <td>必須（既定値なし）</td>
-                            <td>通し ID の開始値を X1, U1, X2, U2 の順で <code>0, 192, 400, 592</code> と明記します。各面の 192, 208, 192, 208 本が 0～799 を連続して占めるか検査します。<code>gr.map</code> は各面の 0 始まりの番号のままです。例として U2 の 80 は通し ID 672、Artemis 面別出力では 81 になります。</td>
+                            <td>VDC 各面（<code>X1, U1, X2, U2</code>）の通し ID 開始値（例：<code>0, 192, 400, 592</code>）。仕様と変換式は<a href="#vdc-id-offsets">VDC ワイヤ番号と通し ID</a>を参照してください。</td>
                         </tr>
                         <tr>
                             <td class="nowrap"><code>xt_dir</code></td>
@@ -458,17 +459,17 @@ map = alt/vdc_test.map        <span class="co"># /data/calib/ の中       → /
                         <tr>
                             <td class="nowrap"><code>vdc_q</code></td>
                             <td><code>0:200/200</code></td>
-                            <td><code>wire_tot</code>・<code>qave_x1_x2</code>・<code>qave_u1_u2</code>・<code>qu1_ps1</code> の電荷・ToT 軸。</td>
+                            <td><code>wire_tot</code>・<code>qave_x1_x2</code>・<code>qave_u1_u2</code>・<code>qu1_ps1</code> の電荷・TOT 軸。</td>
                         </tr>
                         <tr>
                             <td class="nowrap"><code>pla_str_q</code></td>
                             <td><code>0:1000/200</code></td>
-                            <td><code>hist/pla_str/</code> の各ヒストグラムと <code>pss1*_x</code> の電荷・ToT 軸。</td>
+                            <td><code>hist/pla_str/</code> の各ヒストグラムと <code>pss1*_x</code> の電荷・TOT 軸。</td>
                         </tr>
                         <tr>
                             <td class="nowrap"><code>pla_att_q</code></td>
                             <td><code>0:400/200</code></td>
-                            <td><code>hist/pla_att/</code> の各ヒストグラムと <code>de*_rf</code>・<code>ps*_x</code> の電荷・ToT 軸。</td>
+                            <td><code>hist/pla_att/</code> の各ヒストグラムと <code>de*_rf</code>・<code>ps*_x</code> の電荷・TOT 軸。</td>
                         </tr>
                         <tr>
                             <td class="nowrap"><code>pla_tdiff_ns</code></td>
@@ -492,9 +493,6 @@ map = alt/vdc_test.map        <span class="co"># /data/calib/ の中       → /
 
         <section id="env-vars">
             <h2>環境変数一覧</h2>
-            <p><code>gr-decode</code> 本体・付属スクリプトが直接参照する環境変数と、特定の運用環境で用意する起動ラッパーが参照する環境変数は区別されます。</p>
-
-            <h3><code>gr-decode</code> 本体・付属スクリプトが直接参照する環境変数</h3>
             <div class="table-wrap">
                 <table>
                     <thead>
@@ -504,14 +502,26 @@ map = alt/vdc_test.map        <span class="co"># /data/calib/ の中       → /
                         <tr>
                             <td class="nowrap"><code>GR_CALIB</code></td>
                             <td>全コマンド（<code>--calib</code> 省略時）</td>
-                            <td><code>--calib</code> に次ぐ 2 番目（<code>./calib.conf</code>・<code>gr-decode config</code> より優先）。既定なし</td>
+                            <td><code>--calib</code> に次ぐ 2 番目（<code>./calib.conf</code>・<code>gr-decode config</code>・同梱 <code>calib/e616</code> より優先）。既定なし</td>
                             <td>校正ディレクトリまたは <code>calib.conf</code> のパスを指定</td>
                         </tr>
                         <tr>
                             <td class="nowrap"><code>GR_E593_CALIB</code></td>
                             <td><code>gr-decode online</code>（Artemis モード）</td>
-                            <td>通常の校正探索（<code>--calib</code> → <code>GR_CALIB</code> → <code>./calib.conf</code> → <code>gr-decode config</code>）で未解決時の最終フォールバック。既定なし</td>
-                            <td>Artemis オンラインモニター専用のフォールバック校正パス</td>
+                            <td><code>--calib</code>・<code>GR_CALIB</code>・<code>./calib.conf</code>・<code>gr-decode config</code> が未指定時に参照（同梱 <code>calib/e616</code> より優先）。既定なし</td>
+                            <td>Artemis オンラインモニター専用の校正パス</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>GR_DECODE_DATADIR</code></td>
+                            <td><code>resolve_calib_path</code>・付属プロファイル参照</td>
+                            <td><code>source bin/thisgrdecode.sh</code> が自動設定（既定は <code>share/gr-decode</code>）</td>
+                            <td>同梱の既定校正 <code>calib/e616</code> や <code>.artprofile</code> の配置ディレクトリ</td>
+                        </tr>
+                        <tr>
+                            <td class="nowrap"><code>XDG_CONFIG_HOME</code></td>
+                            <td><code>gr-decode config</code>・<code>thisgrdecode.sh</code></td>
+                            <td>未設定時は <code>~/.config</code></td>
+                            <td><code>gr-decode/calib</code> と <code>gr-decode/environment</code> の探索先</td>
                         </tr>
                         <tr>
                             <td class="nowrap"><code>ART_WORKDIR</code></td>
@@ -554,16 +564,15 @@ map = alt/vdc_test.map        <span class="co"># /data/calib/ の中       → /
             </div>
 
             <h3>Bash 用の <code>thisgrdecode.sh</code></h3>
-            <p><code>source /path/to/install/bin/thisgrdecode.sh</code> で現在のシェルを設定します。スクリプトは自身へのシンボリックリンクを解決し、<code>GR_DECODE_PREFIX</code> と <code>GR_DECODE_DATADIR</code> を設定します。既定のデータ配置先は <code>share/gr-decode</code> です。<code>PATH</code>、<code>LD_LIBRARY_PATH</code>（macOS では <code>DYLD_LIBRARY_PATH</code>）、<code>CMAKE_PREFIX_PATH</code> に必要なディレクトリを追加します。Artemis 構成では <code>ROOT_INCLUDE_PATH</code> にヘッダーの場所も追加します。</p>
-            <p>互換性のある外部ライブラリを別途用意してください。ROOT を利用する場合は <code>ROOTSYS</code> の設定を引き継ぎます。別のバージョンを使うときは <code>GR_DECODE_ROOTSYS</code> を設定すると、読み込み時に <code>ROOTSYS</code> と ROOT の検索先を切り替えます。</p>
-            <p>次は任意の個人設定ファイル <code>${XDG_CONFIG_HOME:-$HOME/.config}/gr-decode/environment</code> の記入例です。必要な行だけを残します。各変数はシェルの既存値を優先します。シェルの式、変数、チルダ、引用符は解釈しません。<code>GR_DECODE_LIBRARY_PATH</code> だけはコロン区切りで複数指定できます。</p>
-            <pre><code>GR_DECODE_ROOTSYS=/path/to/root
+            <p><code>source /path/to/install/bin/thisgrdecode.sh</code> を実行すると、スクリプト自身の場所から <code>GR_DECODE_PREFIX</code> と <code>GR_DECODE_DATADIR</code>（既定 <code>share/gr-decode</code>）を設定し、<code>PATH</code>・<code>LD_LIBRARY_PATH</code>（macOS は <code>DYLD_LIBRARY_PATH</code>）・<code>CMAKE_PREFIX_PATH</code> を更新します。Artemis 有効ビルドでは <code>ROOT_INCLUDE_PATH</code> に <code>$TARTSYS/include</code> も追加します。別の ROOT を使う場合は <code>GR_DECODE_ROOTSYS</code> を設定してください（読み込み時に <code>ROOTSYS</code> と検索先を切り替えます）。</p>
+            <p>よく使う環境変数は <code>${XDG_CONFIG_HOME:-$HOME/.config}/gr-decode/environment</code> に保存しておけます。<strong><code>KEY=/絶対パス</code> 形式</strong>で書き（<strong><code>=</code> 前後の空白不可、値は <code>/</code> で始まる絶対パスのみ有効</strong>）、シェル変数・チルダ・引用符・コマンド置換は展開されません。すでにシェルで設定済みの変数は上書きせず、<code>GR_DECODE_LIBRARY_PATH</code> のみコロン区切りで複数指定できます。</p>
+            <pre class="sourceCode ini"><code class="sourceCode ini">GR_DECODE_ROOTSYS=/path/to/root
 TARTSYS=/path/to/artemis
 GR_DECODE_LIBRARY_PATH=/path/to/zmq/lib:/path/to/other/lib
 ART_WORKDIR=/path/to/artemis/user/online
 GR_E593_CALIB=/path/to/e593.conf
 REDIS_CLI=/path/to/redis-cli</code></pre>
-            <p>上記6項目を読み取ります。汎用の校正指定 <code>GR_CALIB</code> はシェルで設定するか、<code>gr-decode config set-calib</code> を使います。個人設定を変更した場合は新しいシェルで読み込んでください。</p>
+            <p>読み取るのは上記 6 項目だけです。汎用の <code>GR_CALIB</code> はシェルで直接指定するか、<code>gr-decode config set-calib</code> で保存します。ファイルを編集したあとは新しいシェルで <code>thisgrdecode.sh</code> を読み込み直してください。</p>
         </section>
     </main>
 </div>

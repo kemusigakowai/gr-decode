@@ -74,6 +74,7 @@
                 <li>環境変数 <code>GR_CALIB</code></li>
                 <li>カレントディレクトリの <code>./calib.conf</code></li>
                 <li>ユーザー既定設定（<code>$XDG_CONFIG_HOME/gr-decode/calib</code>、未設定時は <code>~/.config/gr-decode/calib</code>）</li>
+                <li>同梱の E616 既定校正（<code>$GR_DECODE_DATADIR/calib/e616</code>、<code>thisgrdecode.sh</code> 読み込み時、<code>source: bundled</code>）</li>
             </ol>
             <pre class="sourceCode bash"><code class="sourceCode bash"><span class="co"># 既定の校正ディレクトリを登録する（相対パスは絶対パスに変換して保存）</span>
 gr-decode config set-calib calib/
@@ -202,13 +203,13 @@ gr-decode convert run8027.grd run8027_newxt.root --xt xt_new/</code></pre>
             <pre class="console"><code>$ gr-decode eval run8027.root --auto-corr --holdout --plot res8027.pdf --log res.tsv
 File:        run8027.root (.root)
 Run:         8027
-Tracks:      427 gated / 5798 good_fit (thx in (1.72, 2.86) deg, Y+400*tan(thy) in (-17, 23) mm, X in [-600, 600] mm)
-Aberration:  c1 = -4.0245 mm/deg, c2 = 0.7225 mm/deg^2 (auto-corr)
-Fit:         poisson status=0 entries=306 sample=holdout
-Peak X [mm]: -101.262
-Sigma [mm]:  1.5659
-FWHM [mm]:   3.6798
-FWHM [keV]:  127.32 +/- 5.37  (at 34.60 keV/mm)</code></pre>
+Tracks:      428 gated / 5765 good_fit (thx in (1.72, 2.86) deg, Y+400*tan(thy) in (-17, 23) mm, X in [-600, 600] mm)
+Aberration:  c1 = -4.8874 mm/deg, c2 = 0.9105 mm/deg^2 (auto-corr)
+Fit:         poisson status=0 entries=281 sample=holdout
+Peak X [mm]: -102.240
+Sigma [mm]:  1.5716
+FWHM [mm]:   3.6932
+FWHM [keV]:  127.79 +/- 5.39  (at 34.60 keV/mm)</code></pre>
 
             <details>
                 <summary>全オプション一覧を開く</summary>
@@ -239,12 +240,12 @@ FWHM [keV]:  127.32 +/- 5.37  (at 34.60 keV/mm)</code></pre>
 
         <section id="online">
             <h2><code>gr-decode online</code></h2>
-            <p>E593 の既存ヒストグラム定義 YAML を JSROOT で表示する <strong>Artemis オンラインモニター</strong>（配信先自動取得・手動指定・オフライン再生）と、ROOT・Artemis 不要の <strong>軽量 HTTP ダッシュボード</strong> を切り替えて起動します。詳細なチュートリアル・互換性・トラブルシューティングは <a href="guide-online.html">オンライン監視</a> を参照してください。</p>
+            <p>E593 の既存ヒストグラム定義 YAML を JSROOT で表示する <strong>Artemis オンラインモニター</strong>（配信先自動取得・手動指定・オフライン再生）と、ROOT・Artemis 不要の <strong>軽量オンラインモニター</strong>（内蔵 HTTP ダッシュボード）を切り替えて起動します。詳細なチュートリアル・互換性・トラブルシューティングは <a href="guide-online.html">オンライン監視</a> を参照してください。</p>
 
             <h3>Artemis オンラインモニター（配信先自動取得・手動指定・オフライン再生）</h3>
             <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode online [--artemis [&lt;zmq_endpoint&gt;]] [--calib &lt;dir|conf&gt;] [--workdir &lt;dir&gt;] [--port &lt;5955&gt;] [--output &lt;new.hist.root&gt;]
 gr-decode online --endpoint &lt;zmq_endpoint&gt; [--calib &lt;dir|conf&gt;] [--workdir &lt;dir&gt;] [--port &lt;5955&gt;] [--output &lt;new.hist.root&gt;]
-gr-decode online --replay &lt;input.dat&gt; --output &lt;new.hist.root&gt; [--calib &lt;dir|conf&gt;] [--workdir &lt;dir&gt;]</code></pre>
+gr-decode online --replay &lt;in&gt; --output &lt;new.hist.root&gt; [--calib &lt;dir|conf&gt;] [--workdir &lt;dir&gt;]</code></pre>
             <div class="table-wrap">
                 <table>
                     <thead>
@@ -254,15 +255,15 @@ gr-decode online --replay &lt;input.dat&gt; --output &lt;new.hist.root&gt; [--ca
                         <tr><td class="nowrap">（配信先省略）</td><td>Redis（既定 <code>vmeserver1:6379</code>、DB 0）から <code>*GR_FS*dqm*0</code> の配信先を自動取得して ZeroMQ <code>SUB</code> 接続します。</td></tr>
                         <tr><td class="nowrap"><code>--artemis [&lt;zmq_endpoint&gt;]</code> / <code>--endpoint &lt;zmq_endpoint&gt;</code></td><td>Redis を使わず、指定した ZeroMQ 配信先へ直接接続します。</td></tr>
                         <tr><td class="nowrap"><code>--workdir &lt;dir&gt;</code></td><td><code>hist/gr/basic.hist.yaml</code>・<code>correlations.hist.yaml</code> を含む Artemis 解析ディレクトリ（既定：環境変数 <code>ART_WORKDIR</code>）。</td></tr>
-                        <tr><td class="nowrap"><code>--calib &lt;dir|conf&gt;</code></td><td>校正ディレクトリまたは <code>calib.conf</code>（省略時は通常探索→<code>GR_E593_CALIB</code> の順で解決。<code>[detector] vdc_id_offsets</code> と <code>[analysis] rf = true</code> が必須）。</td></tr>
+                        <tr><td class="nowrap"><code>--calib &lt;dir|conf&gt;</code></td><td>校正ディレクトリまたは <code>calib.conf</code>（省略時は <code>--calib</code> → <code>GR_CALIB</code> → <code>./calib.conf</code> → <code>gr-decode config</code> → <code>GR_E593_CALIB</code> → 同梱 <code>calib/e616</code> の順で解決。<code>[detector] vdc_id_offsets</code> と <code>[analysis] rf = true</code> が必須）。</td></tr>
                         <tr><td class="nowrap"><code>--port &lt;1..65535&gt;</code></td><td>JSROOT 用 <code>THttpServer</code> のポート番号（既定 <code>5955</code>、<code>0</code> は不可、<code>--replay</code> と併用不可）。</td></tr>
                         <tr><td class="nowrap"><code>--output &lt;new.hist.root&gt;</code></td><td>終了時にヒストグラムを ROOT ファイルへ保存します（既存ファイルは上書きせずエラー終了）。</td></tr>
-                        <tr><td class="nowrap"><code>--replay &lt;input&gt;</code></td><td>Redis・HTTP を起動せず、保存済み <code>.dat</code> / <code>.grraw</code> / <code>.grd</code> からヒストグラムを生成します（<code>--output</code> 必須）。</td></tr>
+                        <tr><td class="nowrap"><code>--replay &lt;in&gt;</code></td><td>Redis・HTTP を起動せず、保存済み <code>.dat</code> / <code>.grraw</code> / <code>.grd</code> からヒストグラムを生成します（<code>--output</code> 必須）。</td></tr>
                     </tbody>
                 </table>
             </div>
 
-            <h3>従来の軽量 HTTP ダッシュボード（位置引数のみ指定）</h3>
+            <h3>軽量オンラインモニター（内蔵 HTTP ダッシュボード、位置引数のみ指定）</h3>
             <p>NestDAQ の ZeroMQ ストリーム（既定は <code>SUB</code> 接続）を受信し、ローカル HTTP サーバ（既定 <code>http://127.0.0.1:8080/</code>）を起動します。DAQ 側の操作には関与しません。終了するには <code>Ctrl+C</code> を押します。</p>
             <pre class="sourceCode bash"><code class="sourceCode bash">gr-decode online &lt;zmq_endpoint&gt; [--calib &lt;dir|conf&gt; | --no-calib] [--save &lt;out.grraw&gt;] [--port &lt;8080&gt;] [--pull] [--sampled] [-f|--force] [--debug]</code></pre>
             <div class="table-wrap">

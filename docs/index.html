@@ -38,15 +38,12 @@
     <main id="main" tabindex="-1">
         <p class="breadcrumb">gr-decode &gt; はじめに</p>
         <h1>gr-decode ユーザーマニュアル</h1>
-        <p class="lead">RCNP Grand Raiden（GR）の NestDAQ 生データから、解析用の ROOT ファイル（<code>.root</code>）や Tamii 形式（<code>.bld</code>）を作成するツールです。VDC の X–t 校正、焦点面のエネルギー分解能評価、実験中のオンライン監視、C++17 解析プログラムへの直接組み込みまで <code>gr-decode</code> で一貫して行えます。</p>
+        <p class="lead">RCNP Grand Raiden（GR）の NestDAQ 生データから、解析用の ROOT ファイル（<code>.root</code>）や Tamii 形式（<code>.bld</code>）を作成するツールです。VDC の X–t 校正、焦点面のエネルギー分解能評価、実験中のオンライン監視に加え、C++17 解析プログラムへの直接組み込みにも対応しています。</p>
 
         <section id="quickstart">
             <h2>クイックスタート</h2>
-            <p>NestDAQ の生データ（<code>.dat</code>）から ROOT ファイルを作り、分解能を確認するまでの基本手順です。</p>
-            <pre class="sourceCode bash"><code class="sourceCode bash"><span class="co"># 0. 既定の校正ディレクトリを一度だけ登録する（以降の --calib を省略可）</span>
-gr-decode config set-calib calib/
-
-<span class="co"># 1. 生データを中間形式 (.grd) に変換する</span>
+            <p><code>source "$HOME/.local/gr-decode/bin/thisgrdecode.sh"</code> を読み込むと、同梱の E616 既定校正（<code>calib/e616</code>）が自動で有効になります。NestDAQ の生データ（<code>.dat</code>）から ROOT ファイルを作り、分解能を確認するまでの基本手順です。</p>
+            <pre class="sourceCode bash"><code class="sourceCode bash"><span class="co"># 1. 生データを中間形式 (.grd) に変換する</span>
 gr-decode convert run008027.dat run8027.grd --jobs 4
 
 <span class="co"># 2. Run 番号やイベント数を確認する（複数ファイルの同時指定も可）</span>
@@ -56,7 +53,10 @@ gr-decode inspect run8027.grd
 gr-decode convert run8027.grd run8027.root
 
 <span class="co"># 4. 焦点面のエネルギー分解能を評価し、確認用の図を保存する（.grd / .dat の直接指定も可）</span>
-gr-decode eval run8027.root --auto-corr --holdout --plot res8027.pdf</code></pre>
+gr-decode eval run8027.root --auto-corr --holdout --plot res8027.pdf
+
+<span class="co"># 別の実験の校正に切り替える場合（以降の --calib を省略可）</span>
+gr-decode config set-calib /path/to/calib/</code></pre>
             <p><code>convert</code> や <code>xt</code> は正常に終了したとき何も表示しません。イベント数や飛跡数を確認したいときは <code>--debug</code> を付けて実行します。</p>
         </section>
 
@@ -120,7 +120,7 @@ gr-decode eval run8027.root --auto-corr --holdout --plot res8027.pdf</code></pre
 
         <section id="formats">
             <h2>ファイル形式の流れ</h2>
-            <p>中間形式として <code>.grd</code> を定義しています。生データ（<code>.dat</code>）を一度 <code>.grd</code> に変換しておくと、空フレームが省かれてサイズが小さくなるため、以降の解析・再解析が高速になります。<code>.dat</code> から直接 <code>.root</code> や <code>.bld</code> を作った場合も、<code>.grd</code> を経由した場合と結果は一致します。</p>
+            <p>生データ（<code>.dat</code>）を中間形式 <code>.grd</code> に一度変換しておくと、空フレームが省かれてファイルサイズが小さくなり、繰り返しの解析が速くなります。<code>.dat</code> から直接 <code>.root</code> や <code>.bld</code> を作った場合も、<code>.grd</code> を経由した場合と結果は一致します。</p>
 
             <figure class="figure-wrap">
                 <svg viewBox="0 0 820 390" role="img" aria-label="gr-decode で扱うファイル形式の変換関係図">
@@ -194,17 +194,16 @@ gr-decode eval run8027.root --auto-corr --holdout --plot res8027.pdf</code></pre
 
             <ul>
                 <li><strong><code>.root</code>（統一解析 ROOT）</strong>：通常の解析や <code>gr-decode eval</code> に使います。独自クラスを含まないため素の ROOT でそのまま開けます。既定は 1 イベント 1 行の固定長テーブル（代表飛跡・プラスチック・RF サマリ）と標準ヒストグラム群（<code>hist/</code>）で、<code>--all-tracks</code> や <code>--full</code> で全配列を追加できます。</li>
-                <li><strong><code>.bld</code>（Tamii 形式・出力専用）</strong>：従来の <code>wsana</code> 等に渡すための BLD1+MT ファイルを作成します。<code>calib.conf</code> の <code>bld_vdc_offset_ns</code> で VDC の時間オフセットを調整できます。</li>
+                <li><strong><code>.bld</code>（Tamii 形式・出力専用）</strong>：外部の <code>wsana</code> 等に渡すための BLD1+MT ファイルを作成します。<code>calib.conf</code> の <code>bld_vdc_offset_ns</code> で VDC の時間オフセットを調整できます。</li>
                 <li><strong>Artemis 互換 <code>.root</code>（別ツール）</strong>：Artemis 導入環境で <code>-DGR_ENABLE_ARTEMIS=ON</code> としてビルドした <code>gr-decode-artemis</code> を使うと、既存の Artemis 前提コードがそのまま読める <code>TClonesArray</code> 入り ROOT ファイルを生成できます。</li>
             </ul>
         </section>
 
         <section id="build">
             <h2>インストール・ビルド方法</h2>
-            <p>C++17 コンパイラと <code>Zstandard</code>（Ubuntu では <code>libzstd-dev</code>）があればビルドできます。<strong>ふつうは CMake オプションを書く必要はありません</strong>（ROOT と ZeroMQ は導入されていれば自動で有効になります）。</p>
+            <p>C++17 コンパイラと <code>Zstandard</code>（Ubuntu では <code>libzstd-dev</code>）があればビルドできます。ROOT と ZeroMQ は導入されていれば自動で有効になるため、通常の解析では CMake オプションの追加は不要です。</p>
 
             <h3>用途別の追加オプション</h3>
-            <p>通常は <code>cmake -S . -B build -DCMAKE_BUILD_TYPE=Release</code> だけで構いません。必要に応じて次のオプションを追加します。</p>
             <div class="table-wrap">
                 <table>
                     <thead>
@@ -243,7 +242,7 @@ cmake --install build --prefix "$HOME/.local/gr-decode"
 source "$HOME/.local/gr-decode/bin/thisgrdecode.sh"
 gr-decode --version
 gr-decode config</code></pre>
-            <p><code>cmake --install</code> を実行すると <code>bin/</code>（<code>gr-decode</code>・<code>thisgrdecode.sh</code>・Artemis 有効時は <code>gr-decode-artemis</code> / <code>gr-decode-artemis-online</code>）、<code>lib/</code>、<code>include/</code>、<code>share/gr-decode/</code>（同梱の E616 既定校正 <code>calib/e616/</code>・プロファイル類）が自動生成されます。インストール先を移動するときはディレクトリごとコピーし、移動先の <code>bin/thisgrdecode.sh</code> を <code>source</code> してください（外部ライブラリは配布先でも必要です。<a href="guide-config.html#env-vars">環境変数一覧</a>も参照）。</p>
+            <p><code>cmake --install</code> を実行すると <code>bin/</code>（<code>gr-decode</code>・<code>thisgrdecode.sh</code>・Artemis 有効時は <code>gr-decode-artemis</code> / <code>gr-decode-artemis-online</code>）、<code>lib/</code>、<code>include/</code>、<code>share/gr-decode/</code>（同梱の E616 既定校正 <code>calib/e616/</code>・プロファイル類）、<code>share/doc/gr_decode/</code>（マニュアル・API リファレンス）が自動生成されます。インストール先を移動するときはディレクトリごとコピーし、移動先の <code>bin/thisgrdecode.sh</code> を <code>source</code> してください（外部ライブラリは配布先でも必要です。<a href="guide-config.html#env-vars">環境変数一覧</a>も参照）。</p>
 
             <details>
                 <summary>CMake オプションと構成別の依存関係一覧を開く</summary>
@@ -304,7 +303,7 @@ gr-decode config</code></pre>
                 </div>
             </details>
 
-            <p class="note"><strong>一部の実行ファイルが生成されない場合の条件と確認方法</strong>：<code>GR_ENABLE_ARTEMIS=ON</code> であっても、<code>GR_ONLINE_ACTIVE</code>（ZeroMQ）、<code>ROOT::RHTTP</code>、<code>$TARTSYS/lib/libarthist</code>、<code>$TARTSYS/include/TTreeProjection.h</code> のいずれかが欠けている場合はエラーにはならず、<code>gr-decode-artemis</code> のみがビルドされて <code>gr-decode-artemis-online</code> は生成されません（また <code>gr-decode online</code> からの自動起動連携は Linux 専用です）。ビルド後に <code>ls build/tools/artemis/gr-decode-artemis-online</code>（インストール後は <code>install/bin/gr-decode-artemis-online</code> と <code>install/share/gr-decode/discover.sh</code>）が存在するか確認してください。</p>
+            <p class="note"><strong>一部の実行ファイルが生成されない場合の条件と確認方法</strong>：<code>GR_ENABLE_ARTEMIS=ON</code> であっても、ZeroMQ（<code>GR_ENABLE_ONLINE</code>）、<code>ROOT::RHTTP</code>、<code>$TARTSYS/lib/libarthist</code>、<code>$TARTSYS/include/TTreeProjection.h</code> のいずれかが欠けている場合はエラーにはならず、<code>gr-decode-artemis</code> のみがビルドされて <code>gr-decode-artemis-online</code> は生成されません（また <code>gr-decode online</code> からの自動起動連携は Linux 専用です）。ビルド後に <code>ls build/tools/artemis/gr-decode-artemis-online</code>（インストール後は <code>install/bin/gr-decode-artemis-online</code> と <code>install/share/gr-decode/discover.sh</code>）が存在するか確認してください。</p>
         </section>
     </main>
 </div>

@@ -42,34 +42,31 @@ sudo apt-get install -y libzmq3-dev
 
 ### 2. 取得・ビルド・インストール
 
+**ふつうは CMake オプションを書く必要はありません。** ROOT と ZeroMQ は環境に導入されていれば自動で有効になります。
+
 ```bash
 git clone https://github.com/kemusigakowai/gr-decode.git
 cd gr-decode
 
-# 標準ビルド（ROOT・ZeroMQ は導入済みなら自動で有効）
+# 1) 通常のビルド（ROOT・ZeroMQ は自動検出）
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j4
 ctest --test-dir build --output-on-failure
 
-# 任意のディレクトリへインストール（bin/・lib/・include/・share/ が自動生成されます）
+# 2) インストール（bin/・lib/・include/・share/ が自動生成されます）
 cmake --install build --prefix "$HOME/.local/gr-decode"
 ```
 
-- **最小構成（ROOT・ZeroMQ なし）**：`-DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF`
-- **Artemis 互換ツール・オンラインモニターを含むフル構成**（`ROOTSYS`・`TARTSYS` を設定した状態で実行）：
+用途に合わせて、最初の `cmake -S . -B build ...` にオプションを足すのは次の 2 パターンだけです：
 
-```bash
-cmake -S . -B build \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DGR_ENABLE_ROOT=ON \
-  -DGR_ENABLE_ONLINE=ON \
-  -DGR_ENABLE_ARTEMIS=ON
-cmake --build build -j2
-ctest --test-dir build --output-on-failure
-cmake --install build --prefix "$HOME/.local/gr-decode"
-```
+| やりたいこと | 最初の `cmake` コマンド |
+|---|---|
+| **通常の解析**（まずはこれ） | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` |
+| **Artemis 互換出力・オンライン監視も使う**（`TARTSYS` 設定済み） | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGR_ENABLE_ARTEMIS=ON` |
+| **最小構成**（ROOT・ZeroMQ を使わない） | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF` |
 
-> メモリが 8 GB 以下の環境（WSL など）で ROOT / Artemis 有効ビルドを行う場合は、`-j2`〜`-j4` 程度に並列数を抑えると安全です。構成別の依存関係と CMake 検出条件の詳細は [`docs/index.html#build`](docs/index.html#build) を参照してください。
+- `AUTO`（既定）＝入っていれば有効・なければ省略、`ON`＝必須（なければエラー）、`OFF`＝無効です。
+- メモリ 8 GB 以下の環境（WSL など）で ROOT / Artemis 付きビルドをするときは `-j2`〜`-j4` 程度に抑えると安全です。全オプションと依存関係の詳細は [`docs/index.html#build`](docs/index.html#build) を参照してください。
 
 ### 3. 環境の有効化と動作確認
 

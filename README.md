@@ -57,9 +57,9 @@ ctest --test-dir build --output-on-failure
 cmake --install build --prefix "$HOME/.local/gr-decode"
 ```
 
-用途に合わせて、最初の `cmake -S . -B build ...` にオプションを足すのは次の 2 パターンだけです：
+用途を変えたい場合は、上の 1 行目（`cmake -S . -B build ...`）だけを次のように差し替えます。
 
-| やりたいこと | 最初の `cmake` コマンド |
+| 用途 | 1 行目のコマンド |
 |---|---|
 | **通常の解析**（まずはこれ） | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` |
 | **Artemis 互換出力・オンライン監視も使う**（`TARTSYS` 設定済み） | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGR_ENABLE_ARTEMIS=ON` |

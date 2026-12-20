@@ -57,13 +57,13 @@ ctest --test-dir build --output-on-failure
 cmake --install build --prefix "$HOME/.local/gr-decode"
 ```
 
-用途を変えたい場合は、上の 1 行目（`cmake -S . -B build ...`）だけを次のように差し替えます。
+用途を変えたい場合は、`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` に次のオプションを追加してください。
 
-| 用途 | 1 行目のコマンド |
+| 用途 | 追加するオプション |
 |---|---|
-| **通常の解析**（まずはこれ） | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release` |
-| **Artemis 互換出力・オンライン監視も使う**（`TARTSYS` 設定済み） | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGR_ENABLE_ARTEMIS=ON` |
-| **最小構成**（ROOT・ZeroMQ を使わない） | `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF` |
+| 通常の解析（既定） | なし |
+| Artemis 互換出力・オンライン監視も使う（`TARTSYS` 設定済み） | `-DGR_ENABLE_ARTEMIS=ON` |
+| 最小構成（ROOT・ZeroMQ を使わない） | `-DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF` |
 
 - `AUTO`（既定）＝入っていれば有効・なければ省略、`ON`＝必須（なければエラー）、`OFF`＝無効です。
 - メモリ 8 GB 以下の環境（WSL など）で ROOT / Artemis 付きビルドをするときは `-j2`〜`-j4` 程度に抑えると安全です。全オプションと依存関係の詳細は [`docs/index.html#build`](docs/index.html#build) を参照してください。

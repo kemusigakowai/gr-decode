@@ -203,24 +203,25 @@ gr-decode eval run8027.root --auto-corr --holdout --plot res8027.pdf</code></pre
             <h2>インストール・ビルド方法</h2>
             <p>C++17 コンパイラと <code>Zstandard</code>（Ubuntu では <code>libzstd-dev</code>）があればビルドできます。<strong>ふつうは CMake オプションを書く必要はありません</strong>（ROOT と ZeroMQ は導入されていれば自動で有効になります）。</p>
 
-            <h3>用途別の構成コマンド（3 パターン）</h3>
+            <h3>用途別の追加オプション</h3>
+            <p>通常は <code>cmake -S . -B build -DCMAKE_BUILD_TYPE=Release</code> だけで構いません。必要に応じて次のオプションを追加します。</p>
             <div class="table-wrap">
                 <table>
                     <thead>
-                        <tr><th>用途</th><th>構成コマンド（1 行目）</th></tr>
+                        <tr><th>用途</th><th>追加するオプション</th></tr>
                     </thead>
                     <tbody>
                         <tr>
-                            <td><strong>通常の解析</strong>（まずはこれ）</td>
-                            <td><code>cmake -S . -B build -DCMAKE_BUILD_TYPE=Release</code></td>
+                            <td>通常の解析（既定）</td>
+                            <td>なし</td>
                         </tr>
                         <tr>
-                            <td><strong>Artemis 互換出力・オンライン監視も使う</strong>（<code>TARTSYS</code> 設定済み）</td>
-                            <td><code>cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGR_ENABLE_ARTEMIS=ON</code></td>
+                            <td>Artemis 互換出力・オンライン監視も使う（<code>TARTSYS</code> 設定済み）</td>
+                            <td><code>-DGR_ENABLE_ARTEMIS=ON</code></td>
                         </tr>
                         <tr>
-                            <td><strong>最小構成</strong>（ROOT・ZeroMQ を使わない）</td>
-                            <td><code>cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF</code></td>
+                            <td>最小構成（ROOT・ZeroMQ を使わない）</td>
+                            <td><code>-DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF</code></td>
                         </tr>
                     </tbody>
                 </table>
@@ -230,7 +231,7 @@ gr-decode eval run8027.root --auto-corr --holdout --plot res8027.pdf</code></pre
             <pre class="sourceCode bash"><code class="sourceCode bash">git clone https://github.com/kemusigakowai/gr-decode.git
 cd gr-decode
 
-<span class="co"># 上の表から目的に合う 1 行を実行（例：通常ビルド）</span>
+<span class="co"># ビルド設定（必要に応じて上の表のオプションを追加）</span>
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
 <span class="co"># ビルド・テスト・インストール（メモリ 8 GB 以下なら -j2〜-j4 を推奨）</span>

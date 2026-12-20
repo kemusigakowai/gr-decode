@@ -1,0 +1,70 @@
+# E616 | GR
+# detector     element   geo     channel
+
+# X1 (192 wires)
+vdc.x1         0-15      0x2a1   0-15
+vdc.x1         16-31     0x2a1   32-47
+vdc.x1         32-47     0x2a1   16-31
+vdc.x1         48-63     0x2a1   48-63
+vdc.x1         64-79     0x2a1   64-79
+vdc.x1         80-95     0x2a2   0-15
+vdc.x1         96-111    0x2a1   80-95
+vdc.x1         112-127   0x2a2   16-31
+vdc.x1         128-143   0x2a2   32-47
+vdc.x1         144-159   0x2a2   64-79
+vdc.x1         160-175   0x2a2   48-63
+vdc.x1         176-191   0x2a2   80-95
+
+# U1 (208 wires)
+vdc.u1         0-15      0x2a3   96-111
+vdc.u1         16-31     0x2a3   0-15
+vdc.u1         32-47     0x2a3   32-47
+vdc.u1         48-63     0x2a3   16-31
+vdc.u1         64-79     0x2a3   48-63
+vdc.u1         80-95     0x2a3   64-79
+vdc.u1         96-111    0x2a4   0-15
+vdc.u1         112-127   0x2a3   80-95
+vdc.u1         128-143   0x2a4   16-31
+vdc.u1         144-159   0x2a4   32-47
+vdc.u1         160-175   0x2a4   64-79
+vdc.u1         176-191   0x2a4   48-63
+vdc.u1         192-207   0x2a4   80-95
+
+# X2 (192 wires)
+vdc.x2         0-15      0x2a5   0-15
+vdc.x2         16-31     0x2a5   32-47
+vdc.x2         32-47     0x2a5   16-31
+vdc.x2         48-63     0x2a5   48-63
+vdc.x2         64-79     0x2a5   64-79
+vdc.x2         80-95     0x2a6   0-15
+vdc.x2         96-111    0x2a5   80-95
+vdc.x2         112-127   0x2a6   16-31
+vdc.x2         128-143   0x2a6   32-47
+vdc.x2         144-159   0x2a6   64-79
+vdc.x2         160-175   0x2a6   48-63
+vdc.x2         176-191   0x2a6   80-95
+
+# U2 (208 wires)
+vdc.u2         0-15      0x2a7   96-111
+vdc.u2         16-31     0x2a7   0-15
+vdc.u2         32-47     0x2a7   32-47
+vdc.u2         48-63     0x2a7   16-31
+vdc.u2         64-79     0x2a7   48-63
+vdc.u2         80-95     0x2a7   64-79
+vdc.u2         96-111    0x2a8   0-15
+vdc.u2         112-127   0x2a7   80-95
+vdc.u2         128-143   0x2a8   16-31
+vdc.u2         144-159   0x2a8   32-47
+vdc.u2         160-175   0x2a8   64-79
+vdc.u2         176-191   0x2a8   48-63
+vdc.u2         192-207   0x2a8   80-95
+
+# Plastic
+pla_str.ps1    L-R       0x2a9   10-11
+pla_str.ps2    L-R       0x2a9   12-13
+pla_str.ps3    L-R       0x2a9   14-15
+pla_att.ps1    L-R       0x2a9   42-43
+pla_att.ps2    L-R       0x2a9   44-45
+pla_att.ps3    L-R       0x2a9   46-47
+
+rf             0         0x2a9   5

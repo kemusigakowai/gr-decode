@@ -352,6 +352,7 @@ enum class CalibSource : std::uint8_t {
     Env = 2,
     Cwd = 3,
     UserConfig = 4,
+    Bundled = 5,
 };
 
 inline constexpr const char* calib_source_name(CalibSource s) noexcept {
@@ -361,6 +362,7 @@ inline constexpr const char* calib_source_name(CalibSource s) noexcept {
     case CalibSource::Env: return "env";
     case CalibSource::Cwd: return "cwd";
     case CalibSource::UserConfig: return "user_config";
+    case CalibSource::Bundled: return "bundled";
     }
     return "none";
 }

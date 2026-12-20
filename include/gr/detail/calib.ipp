@@ -1377,6 +1377,16 @@ GR_DETAIL_DEF ResolvedCalibPath resolve_calib_path(const std::filesystem::path& 
     if (auto saved = read_user_default_calib()) {
         return {*saved, CalibSource::UserConfig};
     }
+    if (const char* datadir = std::getenv("GR_DECODE_DATADIR"); datadir != nullptr) {
+        const std::string s = detail::calib::trim_ws(datadir);
+        if (!s.empty()) {
+            std::error_code ec;
+            const std::filesystem::path bundled = std::filesystem::path(s) / "calib" / "e616";
+            if (std::filesystem::is_regular_file(bundled / "calib.conf", ec)) {
+                return {bundled, CalibSource::Bundled};
+            }
+        }
+    }
     return {};
 }
 

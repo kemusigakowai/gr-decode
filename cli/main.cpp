@@ -1622,9 +1622,10 @@ int cmd_eval(const std::vector<std::string>& args) {
     if (workdir.empty() || !fs::is_regular_file(workdir / "hist/gr/basic.hist.yaml") ||
         !fs::is_regular_file(workdir / "hist/gr/correlations.hist.yaml"))
         throw CliUsageError("E593 requires --workdir or ART_WORKDIR with hist/gr projections");
-    auto config = gr::resolve_calib_path(calib).path;
-    if (config.empty()) {
-        if (const char* v = std::getenv("GR_E593_CALIB")) config = v;
+    const auto resolved = gr::resolve_calib_path(calib);
+    auto config = resolved.path;
+    if (resolved.source == gr::CalibSource::None || resolved.source == gr::CalibSource::Bundled) {
+        if (const char* v = std::getenv("GR_E593_CALIB"); v && *v) config = v;
     }
     if (config.empty() || !fs::exists(config))
         throw CliUsageError("E593 requires --calib or an existing default calibration");

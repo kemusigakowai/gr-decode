@@ -43,7 +43,7 @@
     <main id="main" tabindex="-1">
         <p class="breadcrumb"><a href="index.html">gr-decode</a> &gt; 設定（calib.conf）</p>
         <h1>校正ファイルと <code>calib.conf</code></h1>
-        <p class="lead"><code>--calib</code> に校正ディレクトリ（例：<code>calib/</code>）を指定すると、その中にある配線表や校正表を読み込みます。同じディレクトリに <code>calib.conf</code> があれば自動で読み込まれ、書いていない項目には既定値が使われます。<a href="guide-cli.html#config"><code>gr-decode config set-calib</code></a> で登録しておけば、毎回 <code>--calib</code> を書かずに済みます。</p>
+        <p class="lead"><code>--calib</code> に校正ディレクトリ（例：<code>calib/</code>）を指定すると、その中にある配線表や校正表を読み込みます。同じディレクトリに <code>calib.conf</code> があれば自動で読み込まれ、書いていない項目には既定値が使われます。インストール後に <code>source bin/thisgrdecode.sh</code> を実行すると、同梱の E616 校正セット（<code>$GR_DECODE_DATADIR/calib/e616</code>）が最低優先度の既定校正として自動参照されます（<code>--calib</code>・<code>GR_CALIB</code>・<code>./calib.conf</code>・<a href="guide-cli.html#config"><code>gr-decode config set-calib</code></a> で上書き可能）。</p>
 
         <section id="common-examples">
             <h2>よく使う設定例</h2>

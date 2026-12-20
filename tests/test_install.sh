@@ -31,6 +31,9 @@ source "$setup"
 [[ "$first" == "$PATH|${LD_LIBRARY_PATH:-}|${DYLD_LIBRARY_PATH:-}|${ROOT_INCLUDE_PATH:-}|$CMAKE_PREFIX_PATH" ]]
 [[ $i == test && $PWD == "$work" && $GR_DECODE_PREFIX == "$prefix" ]]
 [[ $GR_DECODE_DATADIR == "$prefix/$data" && -r $GR_DECODE_DATADIR/sample.conf ]]
+[[ -r $GR_DECODE_DATADIR/calib/e616/calib.conf && -r $GR_DECODE_DATADIR/calib/e616/gr.map ]]
+gr-decode config | grep -q 'bundled'
+gr-decode config | grep -q 'calib/e616'
 [[ $CMAKE_PREFIX_PATH == "$prefix" || $CMAKE_PREFIX_PATH == "$prefix:"* ]]
 [[ :${LD_LIBRARY_PATH:-}:${DYLD_LIBRARY_PATH:-}: == *":$prefix/$lib:"* ]]
 [[ $ART_WORKDIR == /my/workdir && $GR_E593_CALIB == '/calibration with spaces' ]]

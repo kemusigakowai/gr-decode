@@ -173,6 +173,7 @@ endif()
 configure_file(scripts/thisgrdecode.sh.in thisgrdecode.sh @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/thisgrdecode.sh" DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES examples/sample.conf examples/sample.map DESTINATION "${CMAKE_INSTALL_DATADIR}/gr-decode")
+install(DIRECTORY calib/e616 DESTINATION "${CMAKE_INSTALL_DATADIR}/gr-decode/calib")
 install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/gr-decode")
 install(DIRECTORY docs/ DESTINATION "${CMAKE_INSTALL_DOCDIR}" FILES_MATCHING
         PATTERN "*.html" PATTERN "*.css")

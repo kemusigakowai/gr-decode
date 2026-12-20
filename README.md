@@ -41,6 +41,7 @@ source ./install/bin/thisgrdecode.sh
 ```
 
 - 最小構成（ROOT・ZeroMQ なし）：`-DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF`
+- インストール後に `source ./install/bin/thisgrdecode.sh` を実行すると、同梱の E616 既定校正（`calib/e616/`）が自動的にフォールバック参照されます（`--calib`・`GR_CALIB`・`./calib.conf`・`gr-decode config set-calib` で上書き可能）。
 - 構成別の依存関係と CMake 検出条件の詳細は [`docs/index.html#build`](docs/index.html#build) を参照してください。
 
 ## 配布先での環境設定

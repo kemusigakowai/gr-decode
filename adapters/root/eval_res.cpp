@@ -193,7 +193,8 @@ std::string resolve_plot_format(const fs::path& plot_path) {
         "' (expected .pdf, .png, or .svg)");
 }
 
-LoadedEvalTracks load_root_tracks_for_eval(const fs::path& input_path) {
+LoadedEvalTracks load_root_tracks_for_eval(const EvalOptions& opts) {
+    const fs::path& input_path = opts.input_path;
     if (!fs::exists(input_path)) {
         throw std::runtime_error("input file not found: " + input_path.string());
     }
@@ -313,11 +314,11 @@ LoadedEvalTracks load_root_tracks_for_eval(const fs::path& input_path) {
         return br;
     };
 
-    (void)validate_scalar_branch("good_fit", "Bool_t");
-    (void)validate_scalar_branch("grx", "Double_t");
-    (void)validate_scalar_branch("gry", "Double_t");
-    (void)validate_scalar_branch("grthx", "Double_t");
-    (void)validate_scalar_branch("grthy", "Double_t");
+    TBranch* b_good_fit = validate_scalar_branch("good_fit", "Bool_t");
+    TBranch* b_grx = validate_scalar_branch("grx", "Double_t");
+    TBranch* b_gry = validate_scalar_branch("gry", "Double_t");
+    TBranch* b_grthx = validate_scalar_branch("grthx", "Double_t");
+    TBranch* b_grthy = validate_scalar_branch("grthy", "Double_t");
     TBranch* brun = t->GetBranch("run") ? validate_scalar_branch("run", "UInt_t") : nullptr;
 
     out.tracks.reserve(static_cast<std::size_t>(out.total_events));
@@ -349,24 +350,60 @@ LoadedEvalTracks load_root_tracks_for_eval(const fs::path& input_path) {
     bind_branch("grthx", &grthx);
     bind_branch("grthy", &grthy);
 
-    for (Long64_t ev = 0; ev < nentries; ++ev) {
-        const Int_t nb = t->GetEntry(ev);
-        if (nb <= 0) {
+    // Read run once before the event loop (not on every event)
+    if (out.run == 0 && brun && nentries > 0) {
+        if (t->LoadTree(0) < 0 || brun->GetEntry(0) <= 0) {
             throw std::runtime_error(
-                "failed reading TTree entry " + std::to_string(ev) +
-                " in '" + input_path.string() + "' (GetEntry returned " +
-                std::to_string(nb) + ")");
+                "failed reading branch 'run' at entry 0 in '" + input_path.string() + "'");
         }
-        if (ev == 0 && out.run == 0 && brun) {
-            out.run = run_u32;
+        out.run = run_u32;
+    }
+
+    double eff_y_proj_z_mm = 0.0;
+    if (out.meta_gates.y_proj_z_mm) eff_y_proj_z_mm = *out.meta_gates.y_proj_z_mm;
+    if (opts.calib_defaults.has_value()) eff_y_proj_z_mm = opts.calib_defaults->y_proj_z_mm;
+    if (opts.y_proj_z_mm) eff_y_proj_z_mm = *opts.y_proj_z_mm;
+
+    t->SetCacheSize(32 * 1024 * 1024);
+    t->AddBranchToCache("good_fit", kTRUE);
+    t->AddBranchToCache("grx", kTRUE);
+    t->AddBranchToCache("gry", kTRUE);
+    t->AddBranchToCache("grthx", kTRUE);
+    t->AddBranchToCache("grthy", kTRUE);
+    t->StopCacheLearningPhase();
+
+    for (Long64_t ev = 0; ev < nentries; ++ev) {
+        if (t->LoadTree(ev) < 0) {
+            throw std::runtime_error(
+                "failed loading TTree entry " + std::to_string(ev) +
+                " in '" + input_path.string() + "'");
+        }
+        const Int_t nb_gf = b_good_fit->GetEntry(ev);
+        if (nb_gf <= 0) {
+            throw std::runtime_error(
+                "failed reading branch 'good_fit' at entry " + std::to_string(ev) +
+                " in '" + input_path.string() + "' (GetEntry returned " +
+                std::to_string(nb_gf) + ")");
         }
         if (!good_fit) continue;
+        const Int_t nb_x = b_grx->GetEntry(ev);
+        const Int_t nb_y = b_gry->GetEntry(ev);
+        const Int_t nb_thx = b_grthx->GetEntry(ev);
+        const Int_t nb_thy = b_grthy->GetEntry(ev);
+        if (nb_x <= 0 || nb_y <= 0 || nb_thx <= 0 || nb_thy <= 0) {
+            throw std::runtime_error(
+                "failed reading track branch at entry " + std::to_string(ev) +
+                " in '" + input_path.string() + "'");
+        }
         if (!std::isfinite(grx) || !std::isfinite(gry) ||
             !std::isfinite(grthx) || !std::isfinite(grthy)) {
             continue;
         }
-        const double b_slope = std::tan(grthy * kDegToRad);
-        if (!std::isfinite(b_slope)) continue;
+        double b_slope = 0.0;
+        if (eff_y_proj_z_mm != 0.0) {
+            b_slope = std::tan(grthy * kDegToRad);
+            if (!std::isfinite(b_slope)) continue;
+        }
         out.tracks.push_back(EvalTrack{grx, gry, grthx, b_slope, static_cast<std::uint64_t>(ev)});
     }
 
@@ -609,7 +646,7 @@ EvalResult evaluate_resolution(const EvalOptions& opts, std::ostream& report_out
     }
 
     const LoadedEvalTracks loaded = is_root_input_file(opts.input_path)
-                                        ? load_root_tracks_for_eval(opts.input_path)
+                                        ? load_root_tracks_for_eval(opts)
                                         : load_direct_tracks_for_eval(opts);
 
     // Resolve gates in priority order: built-in unrestricted -> gr_meta -> --calib -> CLI flags
@@ -668,7 +705,7 @@ EvalResult evaluate_resolution(const EvalOptions& opts, std::ostream& report_out
     std::vector<std::pair<double, double>> y_gated_xthx;
     y_gated_xthx.reserve(loaded.tracks.size());
     for (const auto& trk : loaded.tracks) {
-        const double y_proj = trk.y_mm + y_proj_z_mm * trk.b_slope;
+        const double y_proj = (y_proj_z_mm == 0.0) ? trk.y_mm : (trk.y_mm + y_proj_z_mm * trk.b_slope);
         if (y_proj > y_min_mm && y_proj < y_max_mm) {
             if (opts.holdout && trk.event % 5 != 4) {
                 if (opts.auto_corr) training.emplace_back(trk.x_mm, trk.thx_deg);

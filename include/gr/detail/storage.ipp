@@ -448,16 +448,20 @@ inline ChunkCounts decode_columns(ByteSpan raw, EventBatch* dst, const DetectorC
     check_grd_format(boards == b && hits == n, "corrupted GRD1 board/hit offset sum");
     if (!dst) return result;
     p = counts + 6 * e;
-    dst->boards.reserve(dst->boards.size() + b);
+    const std::size_t base_b = dst->boards.size();
+    dst->boards.resize(base_b + b);
+    auto* bd = dst->boards.data() + base_b;
     for (std::size_t i = 0; i < b; ++i) {
-        dst->boards.push_back({get<U>(p + 4 * i), get<S>(p + 4 * b + 2 * i)});
+        bd[i] = ObservedBoard{get<U>(p + 4 * i), get<S>(p + 4 * b + 2 * i)};
     }
     p += 6 * b;
-    dst->raw_hits.reserve(dst->raw_hits.size() + n);
+    const std::size_t base_h = dst->raw_hits.size();
+    dst->raw_hits.resize(base_h + n);
+    auto* hd = dst->raw_hits.data() + base_h;
     for (std::size_t i = 0; i < n; ++i) {
-        dst->raw_hits.push_back({get<U>(p + 4 * i), get<S>(p + 4 * n + 2 * i), get<S>(p + 6 * n + 2 * i),
-                                 p[8 * n + i], p[9 * n + i] != 0, static_cast<std::int16_t>(get<S>(p + 10 * n + 2 * i)),
-                                 get<U>(p + 12 * n + 4 * i), get<U>(p + 16 * n + 4 * i), get<U>(p + 20 * n + 4 * i)});
+        hd[i] = RawHit{get<U>(p + 4 * i), get<S>(p + 4 * n + 2 * i), get<S>(p + 6 * n + 2 * i),
+                       p[8 * n + i], p[9 * n + i] != 0, static_cast<std::int16_t>(get<S>(p + 10 * n + 2 * i)),
+                       get<U>(p + 12 * n + 4 * i), get<U>(p + 16 * n + 4 * i), get<U>(p + 20 * n + 4 * i)};
     }
     apply_fem_quality(*dst, calib);
     return result;

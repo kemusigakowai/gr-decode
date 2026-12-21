@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -114,6 +115,9 @@ struct GrGeometry {
     std::array<PlaneGeometry, 4> planes{};
     std::array<std::array<double, 4>, 4> inv_matrix{}; // 4x4 Gauss-Jordan inverse H^-1
     double beam_tilt_deg{45.0};
+    double cached_beam_tilt_deg{std::numeric_limits<double>::quiet_NaN()};
+    double beam_tilt_sin{0.0};
+    double beam_tilt_cos{1.0};
 };
 
 struct FemExpectation {

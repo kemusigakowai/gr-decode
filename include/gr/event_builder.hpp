@@ -98,6 +98,9 @@ public:
     void finish(EventBatch& out);
 
     const TriggerAssociationSummary& summary() const noexcept {
+        for (const auto& e : raw_type_cache_) {
+            if (e.used) summary_.trigger_words_by_raw_type[e.type] = e.count;
+        }
         for (auto& kv : summary_.trigger_window_flag_counts) kv.second = window_counts_[kv.first];
         for (auto& kv : summary_.meta_by_trigger_count) {
             if (kv.first < trigger_counts_.size()) kv.second = trigger_counts_[kv.first];
@@ -199,7 +202,9 @@ private:
     ParsedBoard acquire_board();
     ParsedSliceOrMeta acquire_frame();
     void recycle_frame(ParsedSliceOrMeta&& f);
+    void recycle_full_bucket(FullHbfBucket&& b);
     ObservedFemInfo& get_fem_stat(std::uint32_t fem_id);
+    void add_raw_trigger_type(std::uint32_t typ) noexcept;
 
     ParsedSliceOrMeta parse_meta_or_slice(const RecordView& rec);
     void commit_meta_group(EventBatch& out);
@@ -227,11 +232,20 @@ private:
     std::vector<ParsedBoard> board_pool_;
     std::vector<ParsedSliceOrMeta> frame_pool_;
     std::vector<std::pair<std::uint32_t, ObservedFemInfo*>> fem_stats_cache_;
+    std::vector<std::uint32_t> seen_fems_;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> tf_triggers_;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> emit_triggers_;
 
     std::optional<FullHbfBucket> full_prev_;
     std::optional<FullHbfBucket> full_curr_;
 
+    struct RawTypeCacheEntry {
+        std::uint32_t type{0};
+        std::uint64_t count{0};
+        bool used{false};
+    };
     mutable TriggerAssociationSummary summary_{};
+    std::array<RawTypeCacheEntry, 4> raw_type_cache_{};
     std::array<std::uint64_t, 256> window_counts_{};
     std::array<std::uint64_t, 16> trigger_counts_{};
 };

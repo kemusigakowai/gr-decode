@@ -1071,6 +1071,10 @@ GR_DETAIL_DEF GrGeometry build_gr_geometry_from_yaml(const std::filesystem::path
                                    "non-finite entry in inverted four-plane GR geometry matrix");
         }
     }
+    const double tilt_rad = geom.beam_tilt_deg * detail_math::kDegToRad;
+    geom.beam_tilt_sin = std::sin(tilt_rad);
+    geom.beam_tilt_cos = std::cos(tilt_rad);
+    geom.cached_beam_tilt_deg = geom.beam_tilt_deg;
     geom.valid = true;
     return geom;
 }

@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
@@ -23,6 +24,9 @@
 #include <deque>
 #include <fstream>
 #include <iomanip>
+#include <memory>
+#include <new>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <thread>
@@ -49,25 +53,41 @@ struct FdGuard {
     FdGuard& operator=(const FdGuard&) = delete;
 };
 
+template <class T>
+inline void put_le(std::uint8_t* dst, T value) noexcept {
+    static_assert(std::is_unsigned_v<T>, "put_le requires an unsigned integer type");
+    for (std::size_t i = 0; i < sizeof(T); ++i) {
+        dst[i] = static_cast<std::uint8_t>((value >> (8 * i)) & 0xffu);
+    }
+}
+
 struct CaptureFile {
+    static constexpr std::size_t kStageCap = 64u * 1024u;
     int fd{-1};
     int last_errno{0};
+    std::unique_ptr<std::uint8_t[]> stage;
+    std::size_t stage_len{0};
 
     CaptureFile() = default;
     ~CaptureFile() { (void)close(); }
     CaptureFile(const CaptureFile&) = delete;
     CaptureFile& operator=(const CaptureFile&) = delete;
-    CaptureFile(CaptureFile&& o) noexcept : fd(o.fd), last_errno(o.last_errno) {
+    CaptureFile(CaptureFile&& o) noexcept
+        : fd(o.fd), last_errno(o.last_errno), stage(std::move(o.stage)), stage_len(o.stage_len) {
         o.fd = -1;
         o.last_errno = 0;
+        o.stage_len = 0;
     }
     CaptureFile& operator=(CaptureFile&& o) noexcept {
         if (this != &o) {
             (void)close();
             fd = o.fd;
             last_errno = o.last_errno;
+            stage = std::move(o.stage);
+            stage_len = o.stage_len;
             o.fd = -1;
             o.last_errno = 0;
+            o.stage_len = 0;
         }
         return *this;
     }
@@ -95,12 +115,50 @@ struct CaptureFile {
         return true;
     }
 
+    bool flush() noexcept {
+        if (stage_len == 0) return true;
+        const std::size_t n = stage_len;
+        stage_len = 0;
+        return write_all(stage.get(), n);
+    }
+
+    bool append(const void* data, std::size_t n) noexcept {
+        if (n == 0) return true;
+        if (fd < 0) {
+            last_errno = EBADF;
+            return false;
+        }
+        if (!stage) {
+            stage.reset(new (std::nothrow) std::uint8_t[kStageCap]);
+            if (!stage) {
+                return write_all(data, n);
+            }
+        }
+        if (n > kStageCap) {
+            if (!flush()) return false;
+            return write_all(data, n);
+        }
+        if (stage_len + n > kStageCap) {
+            if (!flush()) return false;
+        }
+        std::memcpy(stage.get() + stage_len, data, n);
+        stage_len += n;
+        return true;
+    }
+
     bool close() noexcept {
         if (fd < 0) return true;
+        const bool flushed = flush();
+        const int flush_err = last_errno;
         const int cur = fd;
         fd = -1;
+        stage_len = 0;
         if (::close(cur) != 0) {
-            last_errno = errno;
+            last_errno = flushed ? errno : flush_err;
+            return false;
+        }
+        if (!flushed) {
+            last_errno = flush_err;
             return false;
         }
         return true;
@@ -1130,6 +1188,23 @@ struct OnlineDqmSession::Impl {
         std::uint64_t current_capture_run = 0;
         bool capture_halted = false;
 
+        constexpr std::uint64_t kDiskCheckBytesInterval = 16ull * 1024ull * 1024ull;
+        constexpr auto kDiskCheckTimeInterval = std::chrono::milliseconds(500);
+        std::uint64_t cached_avail_bytes = 0;
+        std::uint64_t bytes_since_disk_check = 0;
+        std::chrono::steady_clock::time_point last_disk_check_time{};
+        bool disk_check_valid = false;
+        auto refresh_free_disk = [&](std::chrono::steady_clock::time_point now) -> std::uint64_t {
+            cached_avail_bytes = check_free_disk_bytes(opts.raw_capture_output);
+            bytes_since_disk_check = 0;
+            last_disk_check_time = now;
+            disk_check_valid = true;
+            return cached_avail_bytes;
+        };
+        if (!opts.raw_capture_output.empty()) {
+            refresh_free_disk(std::chrono::steady_clock::now());
+        }
+
         try {
             std::uint64_t expected_seq = 1;
             while (!stop_requested.load()) {
@@ -1257,11 +1332,26 @@ struct OnlineDqmSession::Impl {
                 if (!opts.raw_capture_output.empty() && !capture_halted) {
                     const std::uint64_t nparts = raw_parts.size() - first_payload_part;
                     const std::uint64_t rec_bytes = 32ull + 4ull * nparts + msg_bytes;
-                    const std::uint64_t avail =
-                        opts.min_free_disk_bytes > 0 ? check_free_disk_bytes(opts.raw_capture_output) : UINT64_MAX;
+                    const auto disk_now = std::chrono::steady_clock::now();
+                    const bool need_disk_refresh =
+                        !disk_check_valid ||
+                        bytes_since_disk_check >= kDiskCheckBytesInterval ||
+                        (disk_now - last_disk_check_time) >= kDiskCheckTimeInterval;
+                    if (need_disk_refresh) {
+                        refresh_free_disk(disk_now);
+                    }
+                    auto is_low_disk = [&](std::uint64_t avail_val) noexcept {
+                        return opts.min_free_disk_bytes > 0 &&
+                               (avail_val < opts.min_free_disk_bytes ||
+                                avail_val - opts.min_free_disk_bytes < rec_bytes);
+                    };
+                    std::uint64_t avail = (opts.min_free_disk_bytes > 0) ? cached_avail_bytes : UINT64_MAX;
+                    if (is_low_disk(avail) && !need_disk_refresh) {
+                        // Always confirm with a real statvfs call before halting on low disk.
+                        avail = refresh_free_disk(disk_now);
+                    }
 
-                    if (opts.min_free_disk_bytes > 0 &&
-                        (avail < opts.min_free_disk_bytes || avail - opts.min_free_disk_bytes < rec_bytes)) {
+                    if (is_low_disk(avail)) {
                         if (cap.is_open() && !cap.close()) {
                             const int err = cap.last_errno;
                             {
@@ -1322,24 +1412,22 @@ struct OnlineDqmSession::Impl {
 
                         if (cap.is_open() && !capture_halted) {
                             if (run != 0) current_capture_run = run;
-                            std::vector<std::uint8_t> mhdr;
-                            mhdr.reserve(32);
-                            append_le<std::uint64_t>(mhdr, t_ms);
-                            append_le<std::uint64_t>(mhdr, seq);
-                            append_le<std::uint64_t>(mhdr, run);
-                            append_le<std::uint32_t>(mhdr, gaps);
-                            append_le<std::uint32_t>(mhdr, static_cast<std::uint32_t>(nparts));
-                            capture_ok = cap.write_all(mhdr.data(), mhdr.size());
+                            std::array<std::uint8_t, 32> mhdr{};
+                            put_le<std::uint64_t>(mhdr.data() + 0, t_ms);
+                            put_le<std::uint64_t>(mhdr.data() + 8, seq);
+                            put_le<std::uint64_t>(mhdr.data() + 16, run);
+                            put_le<std::uint32_t>(mhdr.data() + 24, gaps);
+                            put_le<std::uint32_t>(mhdr.data() + 28, static_cast<std::uint32_t>(nparts));
+                            capture_ok = cap.append(mhdr.data(), mhdr.size());
                             for (std::size_t i = first_payload_part; capture_ok && i < raw_parts.size(); ++i) {
                                 const std::uint32_t plen_val = static_cast<std::uint32_t>(raw_parts[i].size());
-                                const std::uint8_t pl[4]{
-                                    static_cast<std::uint8_t>(plen_val & 0xffu),
-                                    static_cast<std::uint8_t>((plen_val >> 8) & 0xffu),
-                                    static_cast<std::uint8_t>((plen_val >> 16) & 0xffu),
-                                    static_cast<std::uint8_t>((plen_val >> 24) & 0xffu),
-                                };
-                                capture_ok = cap.write_all(pl, sizeof(pl)) &&
-                                             cap.write_all(raw_parts[i].data(), raw_parts[i].size());
+                                std::uint8_t pl[4];
+                                put_le<std::uint32_t>(pl, plen_val);
+                                capture_ok = cap.append(pl, sizeof(pl)) &&
+                                             cap.append(raw_parts[i].data(), raw_parts[i].size());
+                            }
+                            if (capture_ok) {
+                                capture_ok = cap.flush();
                             }
                             if (!capture_ok) {
                                 const int err = cap.last_errno;
@@ -1354,6 +1442,11 @@ struct OnlineDqmSession::Impl {
                                 break;
                             }
                             current_capture_bytes += rec_bytes;
+                            bytes_since_disk_check += rec_bytes;
+                            if (disk_check_valid && cached_avail_bytes != UINT64_MAX) {
+                                cached_avail_bytes =
+                                    (cached_avail_bytes > rec_bytes) ? (cached_avail_bytes - rec_bytes) : 0;
+                            }
                             capture_wrote_this_msg = true;
                         }
                     }
@@ -1399,9 +1492,8 @@ struct OnlineDqmSession::Impl {
                         metrics.raw_capture_bytes +=
                             32ull + 4ull * (raw_parts.size() - first_payload_part) + msg_bytes;
                     }
-                    if (!opts.raw_capture_output.empty()) {
-                        const auto fb = check_free_disk_bytes(opts.raw_capture_output);
-                        metrics.free_disk_bytes = (fb == UINT64_MAX) ? 0 : fb;
+                    if (!opts.raw_capture_output.empty() && disk_check_valid) {
+                        metrics.free_disk_bytes = (cached_avail_bytes == UINT64_MAX) ? 0 : cached_avail_bytes;
                     }
                     metrics.sequence_gaps += gaps;
                     if (dropped_dqm) metrics.dqm_dropped_messages += 1;
@@ -1456,7 +1548,18 @@ struct OnlineDqmSession::Impl {
 
         EventBatch batch;
         EventBuilder builder(bopts);
+        std::optional<GrPipelineSession> pipeline_session;
+        std::uint64_t prev_no_ref = 0;
+        std::uint64_t prev_unique_ref = 0;
+        std::vector<std::int64_t> prev_focal_bins;
         std::uint64_t run = 0;
+
+        auto reset_pipeline_session = [&]() {
+            pipeline_session.reset();
+            prev_no_ref = 0;
+            prev_unique_ref = 0;
+            prev_focal_bins.clear();
+        };
 
         auto publish = [&](std::uint64_t obs_run) {
             if (obs_run != 0) {
@@ -1466,8 +1569,20 @@ struct OnlineDqmSession::Impl {
                 }
             }
 
+            std::uint64_t batch_no_ref = 0;
+            std::uint64_t batch_unique_ref = 0;
+            bool has_pipeline_session = false;
             if (opts.calib && batch.num_events() > 0) {
-                run_gr_physics_pipeline(batch, *opts.calib, popts);
+                if (!pipeline_session.has_value()) {
+                    pipeline_session.emplace(*opts.calib, popts);
+                }
+                pipeline_session->process_batch(batch);
+                has_pipeline_session = true;
+                const auto& cur_stats = pipeline_session->provenance().stats;
+                batch_no_ref = cur_stats.no_reference_events - prev_no_ref;
+                batch_unique_ref = cur_stats.unique_reference_events - prev_unique_ref;
+                prev_no_ref = cur_stats.no_reference_events;
+                prev_unique_ref = cur_stats.unique_reference_events;
             }
 
             std::unique_lock<std::mutex> mlk(metrics_mtx);
@@ -1482,8 +1597,8 @@ struct OnlineDqmSession::Impl {
             if (batch.num_events() > 0) {
                 metrics.lifetime_events += batch.num_events();
                 metrics.display_events += batch.num_events();
-                metrics.display_missing_reference += batch.provenance.stats.no_reference_events;
-                metrics.display_unique_reference += batch.provenance.stats.unique_reference_events;
+                metrics.display_missing_reference += batch_no_ref;
+                metrics.display_unique_reference += batch_unique_ref;
 
                 const double x_span = metrics.xthx_x_max_mm - metrics.xthx_x_min_mm;
                 const double th_span = metrics.xthx_thx_max_deg - metrics.xthx_thx_min_deg;
@@ -1567,7 +1682,22 @@ struct OnlineDqmSession::Impl {
                         }
                     }
                 }
-                metrics.focal_x_spectrum.add_from(batch.focal_x_spectrum);
+                if (has_pipeline_session) {
+                    const auto& cur_spec = pipeline_session->focal_x_spectrum();
+                    if (metrics.focal_x_spectrum.bins.size() != cur_spec.bins.size()) {
+                        metrics.focal_x_spectrum.reset(cur_spec.axis);
+                    }
+                    if (prev_focal_bins.size() != cur_spec.bins.size()) {
+                        prev_focal_bins.assign(cur_spec.bins.size(), 0);
+                    }
+                    for (std::size_t i = 0; i < cur_spec.bins.size(); ++i) {
+                        const std::int64_t delta = cur_spec.bins[i] - prev_focal_bins[i];
+                        if (delta != 0) {
+                            metrics.focal_x_spectrum.bins[i] += delta;
+                            prev_focal_bins[i] = cur_spec.bins[i];
+                        }
+                    }
+                }
             }
             mlk.unlock();
             if (opts.on_decoded_batch && batch.num_events()) {
@@ -1591,6 +1721,7 @@ struct OnlineDqmSession::Impl {
             }
             builder.reset();
             batch.provenance = {};
+            reset_pipeline_session();
         };
 
         while (true) {
@@ -1620,6 +1751,7 @@ struct OnlineDqmSession::Impl {
                 report_error();
                 builder.reset();
                 batch.provenance = {};
+                reset_pipeline_session();
             }
         }
         finish_stream();

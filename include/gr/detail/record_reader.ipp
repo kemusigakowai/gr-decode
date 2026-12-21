@@ -44,37 +44,6 @@ inline bool looks_like_ascii_magic(std::uint64_t m) noexcept {
     return printable >= 4;
 }
 
-inline std::uint32_t standard_known_header_min(RecordKind k) noexcept {
-    switch (k) {
-    case RecordKind::FileSinkHeaderV0:
-    case RecordKind::FileSinkTrailerV0: return 304;
-    case RecordKind::FileSinkHeaderV1:
-    case RecordKind::FileSinkTrailerV1: return 32;
-    case RecordKind::TimeFrameV0:
-    case RecordKind::TimeFrameV1: return 24;
-    case RecordKind::SubTimeFrameV0:
-    case RecordKind::SubTimeFrameV1: return 48;
-    case RecordKind::FilterCoinV0: return 48;
-    case RecordKind::FilterLogicV1: return 56;
-    case RecordKind::HeartbeatFrameV1:
-    case RecordKind::TriggerTimeV1: return 16;
-    case RecordKind::UnknownSized: return 16;
-    }
-    return 16;
-}
-
-inline RecordView make_view(const RecordHeader& h, ByteSpan rec, std::uint64_t offset) {
-    const std::uint32_t base_min = standard_known_header_min(h.kind);
-    const std::uint32_t extra_off = (base_min <= h.header_length) ? base_min : h.header_length;
-    return RecordView{
-        h,
-        offset,
-        rec,
-        rec.first(h.header_length),
-        rec.subspan(extra_off, h.header_length - extra_off),
-        rec.subspan(h.header_length)};
-}
-
 } // namespace detail::record_reader
 
 GR_DETAIL_DEF const char* record_kind_name(RecordKind kind) noexcept {
@@ -206,22 +175,50 @@ GR_DETAIL_DEF void TopLevelStreamReader::reset() {
 
 GR_DETAIL_DEF void TopLevelStreamReader::feed(ByteSpan chunk, const Callback& on_record) {
     if (chunk.empty()) return;
-    if (head_ == buffer_.size()) {
-        buffer_.clear();
-        head_ = 0;
-        const std::size_t used = drain_span(chunk, false, on_record);
-        if (used < chunk.size()) {
-            const ByteSpan tail = chunk.subspan(used);
-            buffer_.assign(tail.begin(), tail.end());
+    if (head_ < buffer_.size()) {
+        auto append_up_to = [&](std::size_t target) -> bool {
+            const std::size_t have = buffer_.size() - head_;
+            if (have >= target) return true;
+            const std::size_t need = std::min(target - have, chunk.size());
+            buffer_.insert(buffer_.end(), chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(need));
+            chunk = chunk.subspan(need);
+            return (buffer_.size() - head_) >= target;
+        };
+
+        if (closed_) {
+            throw FormatException(ErrorCode::DataAfterTrailer, consumed_offset_, "record follows FileSink trailer");
         }
-        return;
+        if (!append_up_to(16)) return;
+
+        ByteSpan rem(buffer_.data() + head_, buffer_.size() - head_);
+        auto h_opt = peek_record_header(rem, consumed_offset_, false, opts_.allow_unknown_sized_records);
+        if (!h_opt) {
+            const std::uint64_t kind = read_le<std::uint64_t>(rem, 0);
+            const std::size_t min_hdr = (kind == detail::record_reader::kStf0) ? 28u : 24u;
+            if (!append_up_to(min_hdr)) return;
+            rem = ByteSpan(buffer_.data() + head_, buffer_.size() - head_);
+            h_opt = peek_record_header(rem, consumed_offset_, false, opts_.allow_unknown_sized_records);
+            if (!h_opt) return;
+        }
+
+        const RecordHeader& h = *h_opt;
+        if (h.total_length > opts_.max_record_bytes) {
+            throw FormatException(ErrorCode::InvalidRecordLength, consumed_offset_,
+                                  "record length exceeds configured max_record_bytes");
+        }
+        if (!append_up_to(static_cast<std::size_t>(h.total_length))) return;
+
+        drain(false, on_record);
+        if (chunk.empty() || head_ < buffer_.size()) return;
     }
-    if (head_ >= 256 * 1024) {
-        buffer_.erase(buffer_.begin(), buffer_.begin() + static_cast<std::ptrdiff_t>(head_));
-        head_ = 0;
+
+    buffer_.clear();
+    head_ = 0;
+    const std::size_t used = drain_span(chunk, false, on_record);
+    if (used < chunk.size()) {
+        const ByteSpan tail = chunk.subspan(used);
+        buffer_.assign(tail.begin(), tail.end());
     }
-    buffer_.insert(buffer_.end(), chunk.begin(), chunk.end());
-    drain(false, on_record);
 }
 
 GR_DETAIL_DEF void TopLevelStreamReader::finish() {

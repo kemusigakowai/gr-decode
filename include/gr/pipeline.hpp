@@ -55,6 +55,9 @@ public:
 
     void process_batch(EventBatch& micro_batch);
 
+    // Reset per-batch accumulators so a worker slot yields only the next batch's delta.
+    void reset_batch_accumulators();
+
     const RunProvenance& provenance() const noexcept { return provenance_; }
     const FocalSpectrum1D& focal_x_spectrum() const noexcept { return focal_x_spectrum_; }
 
@@ -65,6 +68,7 @@ private:
     PipelineOptions opts_;
     RunProvenance provenance_{};
     FocalSpectrum1D focal_x_spectrum_{};
+    std::array<bool, 4> group_single_id_{{false, false, false, false}};
     struct Scratch;
     std::shared_ptr<Scratch> scratch_{};
 };

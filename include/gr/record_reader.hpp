@@ -80,6 +80,62 @@ std::optional<RecordHeader> peek_record_header(ByteSpan available,
                                                bool at_end_of_stream,
                                                bool allow_unknown_sized = false);
 
+namespace detail::record_reader {
+
+inline std::uint32_t standard_known_header_min(RecordKind k) noexcept {
+    switch (k) {
+    case RecordKind::FileSinkHeaderV0:
+    case RecordKind::FileSinkTrailerV0: return 304;
+    case RecordKind::FileSinkHeaderV1:
+    case RecordKind::FileSinkTrailerV1: return 32;
+    case RecordKind::TimeFrameV0:
+    case RecordKind::TimeFrameV1: return 24;
+    case RecordKind::SubTimeFrameV0:
+    case RecordKind::SubTimeFrameV1: return 48;
+    case RecordKind::FilterCoinV0: return 48;
+    case RecordKind::FilterLogicV1: return 56;
+    case RecordKind::HeartbeatFrameV1:
+    case RecordKind::TriggerTimeV1: return 16;
+    case RecordKind::UnknownSized: return 16;
+    }
+    return 16;
+}
+
+inline RecordView make_view(const RecordHeader& h, ByteSpan rec, std::uint64_t offset) {
+    const std::uint32_t base_min = standard_known_header_min(h.kind);
+    const std::uint32_t extra_off = (base_min <= h.header_length) ? base_min : h.header_length;
+    return RecordView{
+        h,
+        offset,
+        rec,
+        rec.first(h.header_length),
+        rec.subspan(extra_off, h.header_length - extra_off),
+        rec.subspan(h.header_length)};
+}
+
+} // namespace detail::record_reader
+
+template <class Visitor>
+inline void for_each_child_record(ByteSpan body,
+                                  std::uint64_t body_file_offset,
+                                  bool allow_unknown_sized,
+                                  Visitor&& visitor) {
+    std::size_t pos = 0;
+    while (pos < body.size()) {
+        const std::uint64_t abs_off = body_file_offset + pos;
+        ByteSpan rem = body.subspan(pos);
+        const auto h_opt = peek_record_header(rem, abs_off, true, allow_unknown_sized);
+        const RecordHeader& h = *h_opt;
+        if (h.total_length > rem.size()) {
+            throw FormatException(ErrorCode::InvalidRecordLength, abs_off,
+                                  std::string(record_kind_name(h.kind)) + " exceeds enclosing parent frame");
+        }
+        const ByteSpan rec_bytes = rem.first(static_cast<std::size_t>(h.total_length));
+        visitor(detail::record_reader::make_view(h, rec_bytes, abs_off));
+        pos += static_cast<std::size_t>(h.total_length);
+    }
+}
+
 void for_each_child_record(ByteSpan body,
                            std::uint64_t body_file_offset,
                            bool allow_unknown_sized,

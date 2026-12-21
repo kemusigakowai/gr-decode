@@ -3,7 +3,6 @@
 #include "gr/root_sink.hpp"
 
 #include <Compression.h>
-#include <TAxis.h>
 #include <TBranch.h>
 #include <TDirectory.h>
 #include <TFile.h>
@@ -176,15 +175,30 @@ std::string extract_json_string_field(const std::string& json, const std::string
 struct FixedAxis {
     int n;
     double lo, hi;
-    TAxis axis;
-    FixedAxis(int count, double min, double max) : n(count), lo(min), hi(max) {
-        if (n) axis.Set(n, lo, hi);
-    }
+    double bw, inv_bw;
+    FixedAxis(int count, double min, double max)
+        : n(count),
+          lo(min),
+          hi(max),
+          bw((count > 0) ? (max - min) / static_cast<double>(count) : 0.0),
+          inv_bw((bw > 0.0 && std::isfinite(bw)) ? (1.0 / bw) : 0.0) {}
     int bin(double value) const noexcept {
         if (value < lo) return 0;
         if (!(value < hi)) return n + 1; // includes NaN
-        // ROOT versions differ in rounding at internal bin edges.
-        return axis.TAxis::FindFixBin(value);
+        if (inv_bw == 0.0 || !std::isfinite(inv_bw)) {
+            const int k = std::clamp(
+                static_cast<int>((value - lo) / ((hi - lo) / static_cast<double>(n))),
+                0, n - 1);
+            return k + 1;
+        }
+        const double q = (value - lo) * inv_bw;
+        int k = std::clamp(static_cast<int>(q), 0, n - 1);
+        if (value < lo + static_cast<double>(k) * bw) {
+            if (k > 0) --k;
+        } else if (k + 1 < n && value >= lo + static_cast<double>(k + 1) * bw) {
+            ++k;
+        }
+        return k + 1;
     }
 };
 
@@ -221,6 +235,60 @@ struct FastHist {
             stats[5] += b * b;
             stats[6] += a * b;
         }
+    }
+
+    // Fast paths for integer-centered axes with lo == -0.5, hi == n - 0.5
+    void FillInt(int ix) noexcept {
+        static_assert(!Two, "FillInt is for 1D histograms");
+        const int i = (ix < 0) ? 0 : (ix >= x.n ? x.n + 1 : ix + 1);
+        auto& v = bins[static_cast<std::size_t>(i)];
+        if (v < INT_MAX) ++v;
+        ++entries;
+        if (i < 1 || i > x.n) return;
+        const double a = static_cast<double>(ix);
+        ++stats[0];
+        ++stats[1];
+        stats[2] += a;
+        stats[3] += a * a;
+    }
+
+    void FillIntX(int ix, double b) noexcept {
+        static_assert(Two, "FillIntX is for 2D histograms");
+        const int i = (ix < 0) ? 0 : (ix >= x.n ? x.n + 1 : ix + 1);
+        const int j = y.bin(b);
+        auto& v = bins[static_cast<std::size_t>(j) * (static_cast<std::size_t>(x.n) + 2) +
+                       static_cast<std::size_t>(i)];
+        if (v < INT_MAX) ++v;
+        ++entries;
+        if (i < 1 || i > x.n || j < 1 || j > y.n) return;
+        const double a = static_cast<double>(ix);
+        ++stats[0];
+        ++stats[1];
+        stats[2] += a;
+        stats[3] += a * a;
+        stats[4] += b;
+        stats[5] += b * b;
+        stats[6] += a * b;
+    }
+
+    void FillInt2(int ix, int iy) noexcept {
+        static_assert(Two, "FillInt2 is for 2D histograms");
+        const int i = (ix < 0) ? 0 : (ix >= x.n ? x.n + 1 : ix + 1);
+        const int j = (iy < 0) ? 0 : (iy >= y.n ? y.n + 1 : iy + 1);
+        auto& v = bins[static_cast<std::size_t>(j) * (static_cast<std::size_t>(x.n) + 2) +
+                       static_cast<std::size_t>(i)];
+        if (v < INT_MAX) ++v;
+        ++entries;
+        if (i < 1 || i > x.n || j < 1 || j > y.n) return;
+        const double a = static_cast<double>(ix);
+        const double b = static_cast<double>(iy);
+        ++stats[0];
+        ++stats[1];
+        stats[2] += a;
+        stats[3] += a * a;
+        stats[4] += b;
+        stats[5] += b * b;
+        stats[6] += a * b;
     }
 
     void write() {
@@ -523,13 +591,16 @@ struct GrHistSuite {
         }
     }
 
-    void fill_event(const EventBatch& batch,
-                    std::size_t ev,
-                    const Track* best_track,
-                    double best_thx_deg,
-                    double best_thy_deg,
-                    const PlasticSummary& ps,
-                    const std::array<Int_t, 4>& vdc_nhit) {
+    PlasticSummary fill_event(const EventBatch& batch,
+                              std::size_t ev,
+                              const Track* best_track,
+                              double best_thx_deg,
+                              double best_thy_deg,
+                              const std::array<Int_t, 4>& vdc_nhit) {
+        PlasticSummary ps{};
+        constexpr std::uint64_t kMaxInt32 =
+            static_cast<std::uint64_t>(std::numeric_limits<std::int32_t>::max());
+
         for (std::size_t g = 0; g < 2; ++g) {
             for (std::size_t k = 0; k < 3; ++k) {
                 pla_hits[g][k][0].clear();
@@ -540,15 +611,18 @@ struct GrHistSuite {
         x1_wires.clear();
         x2_wires.clear();
 
-        // 1. Calibrated signals (VDC raw, plastics)
+        // 1. Single scan over calibrated signals (VDC raw, plastics, RF bounds)
         const auto sigs = batch.event_signals(ev);
-        for (const auto& sig : sigs) {
+        std::size_t rf_cnt = 0;
+        std::size_t rf_begin = sigs.size();
+        std::size_t rf_end = 0;
+        for (std::size_t si = 0; si < sigs.size(); ++si) {
+            const auto& sig = sigs[si];
             if (sig.category == signal_cat::kVdc) {
                 if (sig.detector_id >= 0 && sig.detector_id < 800) {
-                    const double wid = static_cast<double>(sig.detector_id);
-                    wire_id->Fill(wid);
-                    wire_time->Fill(wid, sig.time_ns);
-                    wire_tot->Fill(wid, sig.tot_ns);
+                    wire_id->FillInt(sig.detector_id);
+                    wire_time->FillIntX(sig.detector_id, sig.time_ns);
+                    wire_tot->FillIntX(sig.detector_id, sig.tot_ns);
                 }
             } else if (sig.category == signal_cat::kPlasticStraight) {
                 if (sig.detector_id >= 0 && sig.detector_id < 6) {
@@ -562,6 +636,10 @@ struct GrHistSuite {
                     const auto side = static_cast<std::size_t>(sig.detector_id % 2);
                     pla_hits[1][ps_idx][side].push_back(PlaHitTQ{sig.time_ns, sig.tot_ns});
                 }
+            } else if (sig.category == signal_cat::kRf) {
+                if (rf_cnt == 0) rf_begin = si;
+                rf_end = si + 1;
+                ++rf_cnt;
             }
         }
 
@@ -574,7 +652,7 @@ struct GrHistSuite {
             const int w0 = static_cast<int>(ph.wire);
             const int global_w = calib.plane_wire_starts[p] + w0;
             if (global_w >= 0 && global_w < 800) {
-                wire_dt->Fill(static_cast<double>(global_w), ph.dt_ns);
+                wire_dt->FillIntX(global_w, ph.dt_ns);
             }
             if (std::isfinite(ph.tot_ns)) plane_tot_sum[p] += ph.tot_ns;
             if (p == 0 && w0 >= 0 && w0 < 192) x1_wires.push_back(w0);
@@ -582,11 +660,11 @@ struct GrHistSuite {
         }
 
         for (std::size_t p = 0; p < 4; ++p) {
-            mult_plane[p]->Fill(static_cast<double>(vdc_nhit[p]));
+            mult_plane[p]->FillInt(vdc_nhit[p]);
         }
         for (int w1 : x1_wires) {
             for (int w2 : x2_wires) {
-                id_x1_x2->Fill(static_cast<double>(w1), static_cast<double>(w2));
+                id_x1_x2->FillInt2(w1, w2);
             }
         }
         if (vdc_nhit[0] > 0 && vdc_nhit[2] > 0) {
@@ -601,7 +679,7 @@ struct GrHistSuite {
         if (has_eff && batch.reference_count[ev] == 1) {
             const auto passed = planes_with_three_wires(phs);
             for (std::size_t p = 0; p < 4; ++p) {
-                eff_plane[p]->Fill(passed[p] ? 1.0 : 0.0);
+                eff_plane[p]->FillInt(passed[p] ? 1 : 0);
             }
         }
 
@@ -617,63 +695,151 @@ struct GrHistSuite {
             h_xy->Fill(best_track->x_mm, best_track->y_mm);
         }
 
-        // 4. Plastics (straight & attenuated) + X / X1 correlations (using representative track)
+        // 4. Plastics (straight & attenuated) + PlasticSummary + X / X1 correlations
         const bool has_x1 = !x1_wires.empty();
-        const double x1_first = has_x1 ? static_cast<double>(x1_wires[0]) : 0.0;
+        const int x1_first = has_x1 ? x1_wires[0] : 0;
         const double coinc_ns = calib.pl_coincidence_ns;
+        std::array<double, 3> str_tave{kNaN, kNaN, kNaN};
 
         for (std::size_t g = 0; g < 2; ++g) {
-            if (!pla[g].active) continue;
+            const bool group_active = pla[g].active;
             for (std::size_t k = 0; k < 3; ++k) {
                 auto& s = pla[g].ps[k];
-                if (!s.active) continue;
+                const bool fill_s = group_active && s.active;
                 const auto& ls = pla_hits[g][k][0];
                 const auto& rs = pla_hits[g][k][1];
 
-                for (const auto& l : ls) {
-                    s.t_l->Fill(l.t);
-                    s.q_l->Fill(l.q);
-                    if (has_x1) s.x1_ql->Fill(x1_first, l.q);
-                    if (best_track) {
-                        if (g == 1 && ps_l_x[k]) ps_l_x[k]->Fill(best_track->x_mm, l.q);
-                        else if (g == 0 && k == 0 && pss1l_x) pss1l_x->Fill(best_track->x_mm, l.q);
+                if (fill_s) {
+                    for (const auto& l : ls) {
+                        s.t_l->Fill(l.t);
+                        s.q_l->Fill(l.q);
+                        if (has_x1) s.x1_ql->FillIntX(x1_first, l.q);
+                        if (best_track) {
+                            if (g == 1 && ps_l_x[k]) ps_l_x[k]->Fill(best_track->x_mm, l.q);
+                            else if (g == 0 && k == 0 && pss1l_x) pss1l_x->Fill(best_track->x_mm, l.q);
+                        }
+                    }
+                    for (const auto& r : rs) {
+                        s.t_r->Fill(r.t);
+                        s.q_r->Fill(r.q);
+                        if (has_x1) s.x1_qr->FillIntX(x1_first, r.q);
+                        if (best_track) {
+                            if (g == 1 && ps_r_x[k]) ps_r_x[k]->Fill(best_track->x_mm, r.q);
+                            else if (g == 0 && k == 0 && pss1r_x) pss1r_x->Fill(best_track->x_mm, r.q);
+                        }
                     }
                 }
-                for (const auto& r : rs) {
-                    s.t_r->Fill(r.t);
-                    s.q_r->Fill(r.q);
-                    if (has_x1) s.x1_qr->Fill(x1_first, r.q);
-                    if (best_track) {
-                        if (g == 1 && ps_r_x[k]) ps_r_x[k]->Fill(best_track->x_mm, r.q);
-                        else if (g == 0 && k == 0 && pss1r_x) pss1r_x->Fill(best_track->x_mm, r.q);
-                    }
-                }
+
+                if (ls.empty() || rs.empty()) continue;
+
+                std::uint64_t pairs = 0;
+                double first_lt = 0.0, first_rt = 0.0;
+                double first_lq = 0.0, first_rq = 0.0;
                 for (const auto& l : ls) {
                     for (const auto& r : rs) {
                         const double t_diff = l.t - r.t;
                         if (std::abs(t_diff) > coinc_ns) continue;
-                        const double t_ave = 0.5 * (l.t + r.t);
-                        const double q_ave = (l.q > 0.0 && r.q > 0.0) ? std::sqrt(l.q * r.q) : 0.0;
-                        const double q_diff = l.q - r.q;
-                        s.t_ave->Fill(t_ave);
-                        s.t_diff->Fill(t_diff);
-                        s.t_lr->Fill(l.t, r.t);
-                        s.q_ave->Fill(q_ave);
-                        s.q_diff->Fill(q_diff);
-                        s.q_lr->Fill(l.q, r.q);
-                        coinc_qave[g][k].push_back(q_ave);
-                        if (best_track) {
-                            s.x_qave->Fill(best_track->x_mm, q_ave);
-                            if (g == 1 && ps_x[k]) ps_x[k]->Fill(best_track->x_mm, q_ave);
-                            else if (g == 0 && k == 0 && pss1_x) pss1_x->Fill(best_track->x_mm, q_ave);
+                        if (pairs == 0) {
+                            first_lt = l.t;
+                            first_rt = r.t;
+                            first_lq = l.q;
+                            first_rq = r.q;
+                        }
+                        if (pairs < kMaxInt32) ++pairs;
+                        if (fill_s) {
+                            const double t_ave = 0.5 * (l.t + r.t);
+                            const double q_ave = (l.q > 0.0 && r.q > 0.0) ? std::sqrt(l.q * r.q) : 0.0;
+                            const double q_diff = l.q - r.q;
+                            s.t_ave->Fill(t_ave);
+                            s.t_diff->Fill(t_diff);
+                            s.t_lr->Fill(l.t, r.t);
+                            s.q_ave->Fill(q_ave);
+                            s.q_diff->Fill(q_diff);
+                            s.q_lr->Fill(l.q, r.q);
+                            coinc_qave[g][k].push_back(q_ave);
+                            if (best_track) {
+                                s.x_qave->Fill(best_track->x_mm, q_ave);
+                                if (g == 1 && ps_x[k]) ps_x[k]->Fill(best_track->x_mm, q_ave);
+                                else if (g == 0 && k == 0 && pss1_x) pss1_x->Fill(best_track->x_mm, q_ave);
+                            }
+                        }
+                    }
+                }
+                if (g == 0) {
+                    ps.npair[k] = static_cast<std::int32_t>(pairs);
+                    if (pairs == 1) {
+                        if (first_lq >= 0.0 && first_rq >= 0.0 &&
+                            std::isfinite(first_lq) && std::isfinite(first_rq)) {
+                            ps.tot_geo_ns[k] = std::sqrt(first_lq * first_rq);
+                        }
+                        ps.tdiff_ns[k] = first_lt - first_rt;
+                        str_tave[k] = 0.5 * (first_lt + first_rt);
+                    }
+                } else {
+                    ps.att_npair[k] = static_cast<std::int32_t>(pairs);
+                    if (pairs == 1) {
+                        if (first_lq >= 0.0 && first_rq >= 0.0 &&
+                            std::isfinite(first_lq) && std::isfinite(first_rq)) {
+                            ps.att_tot_geo_ns[k] = std::sqrt(first_lq * first_rq);
                         }
                     }
                 }
             }
-            if (pla[g].de2_de1) {
+            if (group_active && pla[g].de2_de1) {
                 for (double q1 : coinc_qave[g][0]) {
                     for (double q2 : coinc_qave[g][1]) {
                         pla[g].de2_de1->Fill(q1, q2);
+                    }
+                }
+            }
+        }
+
+        // Compute RF summary identically to compute_plastic_summary()
+        if (calib.rf_enabled) {
+            ps.rf_nhit = static_cast<std::int32_t>(std::min<std::uint64_t>(rf_cnt, kMaxInt32));
+            if (rf_cnt >= 1) {
+                std::uint64_t ref_pairs = 0;
+                double t_ref = kNaN;
+                if ((calib.pl_ref_left_id == 0 && calib.pl_ref_right_id == 1) ||
+                    (calib.pl_ref_left_id == 2 && calib.pl_ref_right_id == 3) ||
+                    (calib.pl_ref_left_id == 4 && calib.pl_ref_right_id == 5)) {
+                    const auto idx = static_cast<std::size_t>(calib.pl_ref_left_id / 2);
+                    ref_pairs = static_cast<std::uint64_t>(ps.npair[idx]);
+                    t_ref = str_tave[idx];
+                } else {
+                    for (const auto& l : sigs) {
+                        if (l.category != signal_cat::kPlasticStraight ||
+                            l.detector_id != calib.pl_ref_left_id) continue;
+                        for (const auto& r : sigs) {
+                            if (r.category != signal_cat::kPlasticStraight ||
+                                r.detector_id != calib.pl_ref_right_id) continue;
+                            if (std::abs(l.time_ns - r.time_ns) <= coinc_ns) {
+                                if (ref_pairs == 0) t_ref = 0.5 * (l.time_ns + r.time_ns);
+                                if (ref_pairs < kMaxInt32) ++ref_pairs;
+                                if (ref_pairs >= 2) break;
+                            }
+                        }
+                        if (ref_pairs >= 2) break;
+                    }
+                }
+                if (ref_pairs == 1 && std::isfinite(t_ref)) {
+                    bool found_rf = false;
+                    double best_abs = 0.0;
+                    double best_dt = 0.0;
+                    for (std::size_t i = rf_begin; i < rf_end; ++i) {
+                        if (sigs[i].category != signal_cat::kRf) continue;
+                        const double dt = sigs[i].time_ns - t_ref;
+                        if (!std::isfinite(dt)) continue;
+                        const double adt = std::abs(dt);
+                        if (!found_rf || adt < best_abs ||
+                            (adt == best_abs && dt >= 0.0 && best_dt < 0.0)) {
+                            found_rf = true;
+                            best_abs = adt;
+                            best_dt = dt;
+                        }
+                    }
+                    if (found_rf) {
+                        ps.rf_time_ns = best_dt;
                     }
                 }
             }
@@ -700,6 +866,7 @@ struct GrHistSuite {
                 }
             }
         }
+        return ps;
     }
 
     void write_to(TFile& file) const {
@@ -903,98 +1070,101 @@ struct RootOutputWriter::Impl {
         file->cd();
         tree = std::make_unique<TTree>("tree", "GR reconstruction");
 
+        constexpr Int_t kSummaryBasket = 128000;
+        constexpr Int_t kFullBasket = 64000;
+
         // Summary: 100% fixed-size scalar / fixed-array branches ONLY
-        tree->Branch("event", &ev_u32, "event/i");
-        tree->Branch("run", &run_u32, "run/i");
-        tree->Branch("hbf_id", &hbf_id, "hbf_id/i");
-        tree->Branch("trigger_time_4ns", &trg_time, "trigger_time_4ns/i");
-        tree->Branch("trigger_window_flags", &trg_win, "trigger_window_flags/b");
-        tree->Branch("window_complete", &win_complete, "window_complete/O");
-        tree->Branch("status_flags", &status_flags, "status_flags/i");
-        tree->Branch("reference_count", &ref_cnt, "reference_count/i");
+        tree->Branch("event", &ev_u32, "event/i", kSummaryBasket);
+        tree->Branch("run", &run_u32, "run/i", kSummaryBasket);
+        tree->Branch("hbf_id", &hbf_id, "hbf_id/i", kSummaryBasket);
+        tree->Branch("trigger_time_4ns", &trg_time, "trigger_time_4ns/i", kSummaryBasket);
+        tree->Branch("trigger_window_flags", &trg_win, "trigger_window_flags/b", kSummaryBasket);
+        tree->Branch("window_complete", &win_complete, "window_complete/O", kSummaryBasket);
+        tree->Branch("status_flags", &status_flags, "status_flags/i", kSummaryBasket);
+        tree->Branch("reference_count", &ref_cnt, "reference_count/i", kSummaryBasket);
 
-        tree->Branch("good_fit", &good_fit, "good_fit/O");
-        tree->Branch("ntrack", &ntrack, "ntrack/I");
-        tree->Branch("grx", &grx, "grx/D");
-        tree->Branch("gry", &gry, "gry/D");
-        tree->Branch("grthx", &grthx, "grthx/D");
-        tree->Branch("grthy", &grthy, "grthy/D");
-        tree->Branch("grssr", &grssr, "grssr/D");
-        tree->Branch("grp_rela", &grp_rela, "grp_rela/D");
-        tree->Branch("grp", &grp, "grp/D");
-        tree->Branch("gre", &gre, "gre/D");
+        tree->Branch("good_fit", &good_fit, "good_fit/O", kSummaryBasket);
+        tree->Branch("ntrack", &ntrack, "ntrack/I", kSummaryBasket);
+        tree->Branch("grx", &grx, "grx/D", kSummaryBasket);
+        tree->Branch("gry", &gry, "gry/D", kSummaryBasket);
+        tree->Branch("grthx", &grthx, "grthx/D", kSummaryBasket);
+        tree->Branch("grthy", &grthy, "grthy/D", kSummaryBasket);
+        tree->Branch("grssr", &grssr, "grssr/D", kSummaryBasket);
+        tree->Branch("grp_rela", &grp_rela, "grp_rela/D", kSummaryBasket);
+        tree->Branch("grp", &grp, "grp/D", kSummaryBasket);
+        tree->Branch("gre", &gre, "gre/D", kSummaryBasket);
 
-        tree->Branch("vdc_nhit", vdc_nhit.data(), "vdc_nhit[4]/I");
-        tree->Branch("vdc_nclst", vdc_nclst.data(), "vdc_nclst[4]/I");
-        tree->Branch("vdc_pos", vdc_pos.data(), "vdc_pos[4]/D");
+        tree->Branch("vdc_nhit", vdc_nhit.data(), "vdc_nhit[4]/I", kSummaryBasket);
+        tree->Branch("vdc_nclst", vdc_nclst.data(), "vdc_nclst[4]/I", kSummaryBasket);
+        tree->Branch("vdc_pos", vdc_pos.data(), "vdc_pos[4]/D", kSummaryBasket);
 
-        tree->Branch("pla_npair", pla_npair.data(), "pla_npair[3]/I");
-        tree->Branch("pla_tot_geo", pla_tot_geo.data(), "pla_tot_geo[3]/D");
-        tree->Branch("pla_tdiff", pla_tdiff.data(), "pla_tdiff[3]/D");
-        tree->Branch("pla_att_npair", pla_att_npair.data(), "pla_att_npair[3]/I");
-        tree->Branch("pla_att_tot_geo", pla_att_tot_geo.data(), "pla_att_tot_geo[3]/D");
-        tree->Branch("rf_nhit", &rf_nhit, "rf_nhit/I");
-        tree->Branch("rf_time", &rf_time, "rf_time/D");
+        tree->Branch("pla_npair", pla_npair.data(), "pla_npair[3]/I", kSummaryBasket);
+        tree->Branch("pla_tot_geo", pla_tot_geo.data(), "pla_tot_geo[3]/D", kSummaryBasket);
+        tree->Branch("pla_tdiff", pla_tdiff.data(), "pla_tdiff[3]/D", kSummaryBasket);
+        tree->Branch("pla_att_npair", pla_att_npair.data(), "pla_att_npair[3]/I", kSummaryBasket);
+        tree->Branch("pla_att_tot_geo", pla_att_tot_geo.data(), "pla_att_tot_geo[3]/D", kSummaryBasket);
+        tree->Branch("rf_nhit", &rf_nhit, "rf_nhit/I", kSummaryBasket);
+        tree->Branch("rf_time", &rf_time, "rf_time/D", kSummaryBasket);
 
         const bool want_tracks =
             (opts.detail == SaveDetail::Tracks || opts.detail == SaveDetail::Full);
         const bool want_full = (opts.detail == SaveDetail::Full);
 
         if (want_tracks) {
-            b_tx = tree->Branch("track_x", tr_x.data(), "track_x[ntrack]/D");
-            b_ty = tree->Branch("track_y", tr_y.data(), "track_y[ntrack]/D");
-            b_tthx = tree->Branch("track_thx", tr_thx.data(), "track_thx[ntrack]/D");
-            b_tthy = tree->Branch("track_thy", tr_thy.data(), "track_thy[ntrack]/D");
-            b_tssr = tree->Branch("track_ssr", tr_ssr.data(), "track_ssr[ntrack]/D");
-            b_tid = tree->Branch("track_id", tr_id.data(), "track_id[ntrack]/I");
-            b_tref = tree->Branch("track_ref", tr_ref.data(), "track_ref[ntrack]/D");
-            b_tprela = tree->Branch("track_p_rela", tr_p_rela.data(), "track_p_rela[ntrack]/D");
-            b_tp = tree->Branch("track_p", tr_p.data(), "track_p[ntrack]/D");
-            b_te = tree->Branch("track_e", tr_e.data(), "track_e[ntrack]/D");
+            b_tx = tree->Branch("track_x", tr_x.data(), "track_x[ntrack]/D", kSummaryBasket);
+            b_ty = tree->Branch("track_y", tr_y.data(), "track_y[ntrack]/D", kSummaryBasket);
+            b_tthx = tree->Branch("track_thx", tr_thx.data(), "track_thx[ntrack]/D", kSummaryBasket);
+            b_tthy = tree->Branch("track_thy", tr_thy.data(), "track_thy[ntrack]/D", kSummaryBasket);
+            b_tssr = tree->Branch("track_ssr", tr_ssr.data(), "track_ssr[ntrack]/D", kSummaryBasket);
+            b_tid = tree->Branch("track_id", tr_id.data(), "track_id[ntrack]/I", kSummaryBasket);
+            b_tref = tree->Branch("track_ref", tr_ref.data(), "track_ref[ntrack]/D", kSummaryBasket);
+            b_tprela = tree->Branch("track_p_rela", tr_p_rela.data(), "track_p_rela[ntrack]/D", kSummaryBasket);
+            b_tp = tree->Branch("track_p", tr_p.data(), "track_p[ntrack]/D", kSummaryBasket);
+            b_te = tree->Branch("track_e", tr_e.data(), "track_e[ntrack]/D", kSummaryBasket);
         }
 
         if (want_full) {
-            b_tcl = tree->Branch("track_cluster_index", tr_cl.data(), "track_cluster_index[ntrack][4]/I");
+            b_tcl = tree->Branch("track_cluster_index", tr_cl.data(), "track_cluster_index[ntrack][4]/I", kFullBasket);
 
-            tree->Branch("nboard", &nboard, "nboard/I");
-            b_bfid = tree->Branch("board_fem_id", board_fid.data(), "board_fem_id[nboard]/i");
-            b_bhbfl = tree->Branch("board_hb_flags", board_hbfl.data(), "board_hb_flags[nboard]/s");
+            tree->Branch("nboard", &nboard, "nboard/I", kFullBasket);
+            b_bfid = tree->Branch("board_fem_id", board_fid.data(), "board_fem_id[nboard]/i", kFullBasket);
+            b_bhbfl = tree->Branch("board_hb_flags", board_hbfl.data(), "board_hb_flags[nboard]/s", kFullBasket);
 
-            tree->Branch("nhit", &nhit, "nhit/I");
-            b_hp = tree->Branch("hit_plane", hit_p.data(), "hit_plane[nhit]/b");
-            b_hw = tree->Branch("hit_wire", hit_w.data(), "hit_wire[nhit]/S");
-            b_hdt = tree->Branch("hit_dt", hit_dt.data(), "hit_dt[nhit]/D");
-            b_htot = tree->Branch("hit_tot", hit_tot.data(), "hit_tot[nhit]/D");
-            b_hdl = tree->Branch("hit_drift_mm", hit_dl.data(), "hit_drift_mm[nhit]/D");
-            b_href = tree->Branch("hit_ref", hit_ref.data(), "hit_ref[nhit]/D");
+            tree->Branch("nhit", &nhit, "nhit/I", kFullBasket);
+            b_hp = tree->Branch("hit_plane", hit_p.data(), "hit_plane[nhit]/b", kFullBasket);
+            b_hw = tree->Branch("hit_wire", hit_w.data(), "hit_wire[nhit]/S", kFullBasket);
+            b_hdt = tree->Branch("hit_dt", hit_dt.data(), "hit_dt[nhit]/D", kFullBasket);
+            b_htot = tree->Branch("hit_tot", hit_tot.data(), "hit_tot[nhit]/D", kFullBasket);
+            b_hdl = tree->Branch("hit_drift_mm", hit_dl.data(), "hit_drift_mm[nhit]/D", kFullBasket);
+            b_href = tree->Branch("hit_ref", hit_ref.data(), "hit_ref[nhit]/D", kFullBasket);
 
-            tree->Branch("ncluster", &ncluster, "ncluster/I");
-            b_cp = tree->Branch("cluster_plane", cl_p.data(), "cluster_plane[ncluster]/b");
-            b_cpos = tree->Branch("cluster_pos", cl_pos.data(), "cluster_pos[ncluster]/D");
-            b_cang = tree->Branch("cluster_slope_ratio", cl_ang.data(), "cluster_slope_ratio[ncluster]/D");
-            b_cref = tree->Branch("cluster_ref", cl_ref.data(), "cluster_ref[ncluster]/D");
+            tree->Branch("ncluster", &ncluster, "ncluster/I", kFullBasket);
+            b_cp = tree->Branch("cluster_plane", cl_p.data(), "cluster_plane[ncluster]/b", kFullBasket);
+            b_cpos = tree->Branch("cluster_pos", cl_pos.data(), "cluster_pos[ncluster]/D", kFullBasket);
+            b_cang = tree->Branch("cluster_slope_ratio", cl_ang.data(), "cluster_slope_ratio[ncluster]/D", kFullBasket);
+            b_cref = tree->Branch("cluster_ref", cl_ref.data(), "cluster_ref[ncluster]/D", kFullBasket);
 
-            tree->Branch("nmember", &nmember, "nmember/I");
-            b_mc = tree->Branch("member_cluster", mem_cl.data(), "member_cluster[nmember]/I");
-            b_mhi = tree->Branch("member_hit_index", mem_hi.data(), "member_hit_index[nmember]/I");
-            b_mw = tree->Branch("member_wire", mem_w.data(), "member_wire[nmember]/S");
-            b_mdt = tree->Branch("member_dt", mem_dt.data(), "member_dt[nmember]/D");
-            b_msd = tree->Branch("member_signed_drift_mm", mem_sdl.data(), "member_signed_drift_mm[nmember]/D");
+            tree->Branch("nmember", &nmember, "nmember/I", kFullBasket);
+            b_mc = tree->Branch("member_cluster", mem_cl.data(), "member_cluster[nmember]/I", kFullBasket);
+            b_mhi = tree->Branch("member_hit_index", mem_hi.data(), "member_hit_index[nmember]/I", kFullBasket);
+            b_mw = tree->Branch("member_wire", mem_w.data(), "member_wire[nmember]/S", kFullBasket);
+            b_mdt = tree->Branch("member_dt", mem_dt.data(), "member_dt[nmember]/D", kFullBasket);
+            b_msd = tree->Branch("member_signed_drift_mm", mem_sdl.data(), "member_signed_drift_mm[nmember]/D", kFullBasket);
 
-            tree->Branch("nraw", &nraw, "nraw/I");
-            b_rfid = tree->Branch("raw_fem_id", raw_fid.data(), "raw_fem_id[nraw]/i");
-            b_rft = tree->Branch("raw_fem_type", raw_ftype.data(), "raw_fem_type[nraw]/s");
-            b_rch = tree->Branch("raw_channel", raw_ch.data(), "raw_channel[nraw]/s");
-            b_rtag = tree->Branch("raw_tag", raw_tag.data(), "raw_tag[nraw]/b");
-            b_rht = tree->Branch("raw_has_tot", raw_htot.data(), "raw_has_tot[nraw]/b");
-            b_rtdc = tree->Branch("raw_tdc", raw_tdc.data(), "raw_tdc[nraw]/i");
-            b_rtot = tree->Branch("raw_tot", raw_tot.data(), "raw_tot[nraw]/i");
+            tree->Branch("nraw", &nraw, "nraw/I", kFullBasket);
+            b_rfid = tree->Branch("raw_fem_id", raw_fid.data(), "raw_fem_id[nraw]/i", kFullBasket);
+            b_rft = tree->Branch("raw_fem_type", raw_ftype.data(), "raw_fem_type[nraw]/s", kFullBasket);
+            b_rch = tree->Branch("raw_channel", raw_ch.data(), "raw_channel[nraw]/s", kFullBasket);
+            b_rtag = tree->Branch("raw_tag", raw_tag.data(), "raw_tag[nraw]/b", kFullBasket);
+            b_rht = tree->Branch("raw_has_tot", raw_htot.data(), "raw_has_tot[nraw]/b", kFullBasket);
+            b_rtdc = tree->Branch("raw_tdc", raw_tdc.data(), "raw_tdc[nraw]/i", kFullBasket);
+            b_rtot = tree->Branch("raw_tot", raw_tot.data(), "raw_tot[nraw]/i", kFullBasket);
 
-            tree->Branch("nsignal", &nsignal, "nsignal/I");
-            b_sc = tree->Branch("signal_category", sig_cat.data(), "signal_category[nsignal]/s");
-            b_si = tree->Branch("signal_id", sig_id.data(), "signal_id[nsignal]/S");
-            b_st = tree->Branch("signal_time", sig_t.data(), "signal_time[nsignal]/D");
-            b_sq = tree->Branch("signal_tot", sig_q.data(), "signal_tot[nsignal]/D");
+            tree->Branch("nsignal", &nsignal, "nsignal/I", kFullBasket);
+            b_sc = tree->Branch("signal_category", sig_cat.data(), "signal_category[nsignal]/s", kFullBasket);
+            b_si = tree->Branch("signal_id", sig_id.data(), "signal_id[nsignal]/S", kFullBasket);
+            b_st = tree->Branch("signal_time", sig_t.data(), "signal_time[nsignal]/D", kFullBasket);
+            b_sq = tree->Branch("signal_tot", sig_q.data(), "signal_tot[nsignal]/D", kFullBasket);
         }
     }
 
@@ -1048,7 +1218,9 @@ struct RootOutputWriter::Impl {
             }
 
             const auto sigs = batch.event_signals(ev);
-            const PlasticSummary ps = compute_plastic_summary(sigs, calib);
+            const PlasticSummary ps = hist_suite
+                                          ? hist_suite->fill_event(batch, ev, best, grthx, grthy, vdc_nhit)
+                                          : compute_plastic_summary(sigs, calib);
             for (std::size_t i = 0; i < 3; ++i) {
                 pla_npair[i] = ps.npair[i];
                 pla_tot_geo[i] = ps.tot_geo_ns[i];
@@ -1071,10 +1243,11 @@ struct RootOutputWriter::Impl {
                 ensure_branch_buffer(tr_p, trks.size(), b_tp);
                 ensure_branch_buffer(tr_e, trks.size(), b_te);
                 for (std::size_t i = 0; i < trks.size(); ++i) {
+                    const bool is_best = (&trks[i] == best);
                     tr_x[i] = trks[i].x_mm;
                     tr_y[i] = trks[i].y_mm;
-                    tr_thx[i] = trks[i].thx_deg();
-                    tr_thy[i] = trks[i].thy_deg();
+                    tr_thx[i] = is_best ? grthx : trks[i].thx_deg();
+                    tr_thy[i] = is_best ? grthy : trks[i].thy_deg();
                     tr_ssr[i] = trks[i].ssr;
                     tr_id[i] = trks[i].track_id;
                     tr_ref[i] = trks[i].reference_ns;
@@ -1174,10 +1347,6 @@ struct RootOutputWriter::Impl {
                     sig_t[i] = sigs[i].time_ns;
                     sig_q[i] = sigs[i].tot_ns;
                 }
-            }
-
-            if (hist_suite) {
-                hist_suite->fill_event(batch, ev, best, grthx, grthy, ps, vdc_nhit);
             }
 
             if (tree->Fill() < 0) throw std::runtime_error("TTree::Fill failed on unified .root tree");

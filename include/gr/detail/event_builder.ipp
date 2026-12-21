@@ -15,6 +15,7 @@
 #include <fstream>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 
 namespace gr {
 namespace detail::event_builder {
@@ -113,6 +114,34 @@ GR_DETAIL_DEF void EventBuilder::recycle_frame(ParsedSliceOrMeta&& f) {
     }
 }
 
+GR_DETAIL_DEF void EventBuilder::recycle_full_bucket(FullHbfBucket&& bucket) {
+    for (auto& b : bucket.boards) {
+        b.hits.clear();
+        if (board_pool_.size() < 256) {
+            board_pool_.push_back(std::move(b));
+        }
+    }
+    bucket.boards.clear();
+    bucket.filter_triggers.clear();
+}
+
+GR_DETAIL_DEF void EventBuilder::add_raw_trigger_type(std::uint32_t typ) noexcept {
+    for (auto& e : raw_type_cache_) {
+        if (e.used) {
+            if (e.type == typ) {
+                ++e.count;
+                return;
+            }
+        } else {
+            e.used = true;
+            e.type = typ;
+            e.count = 1;
+            return;
+        }
+    }
+    summary_.trigger_words_by_raw_type[typ] += 1;
+}
+
 GR_DETAIL_DEF ObservedFemInfo& EventBuilder::get_fem_stat(std::uint32_t fem_id) {
     for (const auto& kv : fem_stats_cache_) {
         if (kv.first == fem_id) return *kv.second;
@@ -139,14 +168,24 @@ GR_DETAIL_DEF void EventBuilder::reset() {
     pending_slices_.clear();
     queue_.clear();
     queued_ = 0;
+    raw_type_cache_.fill({});
     window_counts_.fill(0);
     trigger_counts_.fill(0);
     queued_bytes_ = 0;
     next_.reset();
     seen_.reset();
     started_ = locked_ = warned_missing_ = warned_duplicate_ = warned_reverse_ = false;
-    full_prev_.reset();
-    full_curr_.reset();
+    if (full_prev_) {
+        recycle_full_bucket(std::move(*full_prev_));
+        full_prev_.reset();
+    }
+    if (full_curr_) {
+        recycle_full_bucket(std::move(*full_curr_));
+        full_curr_.reset();
+    }
+    seen_fems_.clear();
+    tf_triggers_.clear();
+    emit_triggers_.clear();
     fem_stats_cache_.clear();
     summary_ = TriggerAssociationSummary{};
 }
@@ -375,30 +414,87 @@ GR_DETAIL_DEF EventBuilder::ParsedSliceOrMeta EventBuilder::parse_meta_or_slice(
             if (board.hits.capacity() < board.hits.size() + nwords) {
                 board.hits.reserve(board.hits.size() + nwords);
             }
-            for (std::size_t pos = 0; pos < payload.size() - 16; pos += 8) {
-                const std::uint64_t w = read_le<std::uint64_t>(payload, pos);
-                const auto dw = unpack_amaneq_word(w, board.fem_type);
-                if (!is_measurement_or_throttle(dw.tag, board.fem_type)) {
-                    throw FormatException(ErrorCode::InvalidWordTag,
-                                          hb.file_offset + hb.header.header_length + pos,
-                                          "unsupported sliced AMANEQ data word");
+            const std::size_t data_end = payload.size() - 16;
+            const std::uint64_t hb_data_off = hb.file_offset + hb.header.header_length;
+            auto parse_words = [&](auto type_tag) {
+                constexpr std::uint16_t kType = decltype(type_tag)::value;
+                std::int64_t lo = 0;
+                std::int64_t hi = 0;
+                bool has_range = f.earliest_4ns.has_value();
+                if (has_range) {
+                    lo = *f.earliest_4ns;
+                    hi = *f.latest_4ns;
                 }
-                account_raw_word_tag(fstat, dw.tag, board.fem_type, dw.channel);
-                const auto t4 = static_cast<std::int64_t>(dw.tdc_4ns);
-                ++f.word_count;
-                if (!f.earliest_4ns || t4 < *f.earliest_4ns) f.earliest_4ns = t4;
-                if (!f.latest_4ns || t4 > *f.latest_4ns) f.latest_4ns = t4;
-
-                board.hits.push_back(RawHit{
-                    fem_id,
-                    board.fem_type,
-                    dw.channel,
-                    dw.tag,
-                    dw.has_tot,
-                    0,
-                    dw.raw_tdc,
-                    dw.raw_tot,
-                    0});
+                for (std::size_t pos = 0; pos < data_end; pos += 8) {
+                    const std::uint64_t w = read_le<std::uint64_t>(payload, pos);
+                    const auto tag = static_cast<std::uint8_t>((w >> 58) & 0x3fu);
+                    std::uint16_t ch = 0;
+                    std::uint32_t raw_tdc = 0;
+                    std::uint32_t raw_tot = 0;
+                    bool has_tot = false;
+                    std::int64_t t4 = 0;
+                    if (tag == 0x0b) {
+                        if constexpr (kType == 6) {
+                            ch = static_cast<std::uint16_t>((w >> 50) & 0xffull);
+                            raw_tdc = static_cast<std::uint32_t>((w >> 15) & 0x7ffffull);
+                            t4 = static_cast<std::int64_t>(raw_tdc >> 2);
+                            has_tot = true;
+                            raw_tot = static_cast<std::uint32_t>((w >> 34) & 0xffffull);
+                        } else {
+                            ch = static_cast<std::uint16_t>((w >> 51) & 0x7full);
+                            raw_tdc = static_cast<std::uint32_t>(w & 0x1fffffffull);
+                            t4 = static_cast<std::int64_t>(raw_tdc >> 12);
+                            if constexpr (kType != 7) {
+                                has_tot = true;
+                                raw_tot = static_cast<std::uint32_t>((w >> 29) & 0x3fffffull);
+                            }
+                        }
+                        summary_.raw_leading_words += 1;
+                        fstat.leading_hits += 1;
+                        if (!fstat.first_leading_channel) fstat.first_leading_channel = ch;
+                    } else {
+                        const auto dw = unpack_amaneq_word(w, kType);
+                        if (!is_measurement_or_throttle(dw.tag, kType)) {
+                            throw FormatException(ErrorCode::InvalidWordTag,
+                                                  hb_data_off + pos,
+                                                  "unsupported sliced AMANEQ data word");
+                        }
+                        account_raw_word_tag(fstat, dw.tag, kType, dw.channel);
+                        ch = dw.channel;
+                        raw_tdc = dw.raw_tdc;
+                        raw_tot = dw.raw_tot;
+                        has_tot = dw.has_tot;
+                        t4 = static_cast<std::int64_t>(dw.tdc_4ns);
+                    }
+                    ++f.word_count;
+                    if (!has_range) {
+                        lo = hi = t4;
+                        has_range = true;
+                    } else {
+                        if (t4 < lo) lo = t4;
+                        if (t4 > hi) hi = t4;
+                    }
+                    board.hits.push_back(RawHit{
+                        fem_id,
+                        kType,
+                        ch,
+                        tag,
+                        has_tot,
+                        0,
+                        raw_tdc,
+                        raw_tot,
+                        0});
+                }
+                if (has_range) {
+                    f.earliest_4ns = lo;
+                    f.latest_4ns = hi;
+                }
+            };
+            switch (board.fem_type) {
+            case 6: parse_words(std::integral_constant<std::uint16_t, 6>{}); break;
+            case 5: parse_words(std::integral_constant<std::uint16_t, 5>{}); break;
+            case 7: parse_words(std::integral_constant<std::uint16_t, 7>{}); break;
+            default: break;
             }
         });
         if (fragments != 1) f.hb_issue = true;
@@ -489,6 +585,7 @@ GR_DETAIL_DEF void EventBuilder::accept_group(std::uint32_t hb, HbfGroup&& group
                          static_cast<unsigned long long>(current_run_), hb);
             warned_duplicate_ = true;
         }
+        if (group.full) recycle_full_bucket(std::move(*group.full));
         return;
     }
     seen_.set(slot);
@@ -539,8 +636,14 @@ GR_DETAIL_DEF void EventBuilder::drain_groups(EventBatch& out, bool finish) {
 
 GR_DETAIL_DEF void EventBuilder::flush_full(EventBatch& out) {
     if (full_curr_) emit_full_hbf(full_prev_ ? &*full_prev_ : nullptr, *full_curr_, nullptr, out);
-    full_prev_.reset();
-    full_curr_.reset();
+    if (full_prev_) {
+        recycle_full_bucket(std::move(*full_prev_));
+        full_prev_.reset();
+    }
+    if (full_curr_) {
+        recycle_full_bucket(std::move(*full_curr_));
+        full_curr_.reset();
+    }
 }
 
 GR_DETAIL_DEF void EventBuilder::emit_group(HbfGroup& group, EventBatch& out) {
@@ -550,6 +653,7 @@ GR_DETAIL_DEF void EventBuilder::emit_group(HbfGroup& group, EventBatch& out) {
         return;
     }
     if (full_curr_) emit_full_hbf(full_prev_ ? &*full_prev_ : nullptr, *full_curr_, &*group.full, out);
+    if (full_prev_) recycle_full_bucket(std::move(*full_prev_));
     full_prev_ = std::move(full_curr_);
     full_curr_ = std::move(group.full);
 }
@@ -580,7 +684,7 @@ GR_DETAIL_DEF void EventBuilder::emit_meta_group(HbfGroup& group, EventBatch& ou
         summary_.trigger_words += entries.size();
         for (const auto& [tick, typ] : entries) {
             (void)tick;
-            summary_.trigger_words_by_raw_type[typ] += 1;
+            add_raw_trigger_type(typ);
         }
     }
 
@@ -844,11 +948,13 @@ GR_DETAIL_DEF void EventBuilder::process_full_tf(const RecordView& rec, EventBat
     const std::uint32_t tf_id = read_le<std::uint32_t>(rec.raw_bytes, 16);
     const std::uint32_t expected_sources = read_le<std::uint32_t>(rec.raw_bytes, 20);
 
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> tf_triggers;
+    tf_triggers_.clear();
     std::vector<FullHbfBucket> buckets;
     buckets.reserve(4);
-    std::vector<std::uint32_t> seen_fems;
-    seen_fems.reserve(std::min<unsigned>(expected_sources, 64));
+    seen_fems_.clear();
+    if (seen_fems_.capacity() < std::min<unsigned>(expected_sources, 64)) {
+        seen_fems_.reserve(std::min<unsigned>(expected_sources, 64));
+    }
 
     for_each_child_record(rec.payload_bytes, rec.file_offset + rec.header.header_length,
                           opts_.reader.allow_unknown_sized_records,
@@ -863,8 +969,8 @@ GR_DETAIL_DEF void EventBuilder::process_full_tf(const RecordView& rec, EventBat
                     throw FormatException(ErrorCode::PartialWord, trg.file_offset, "invalid TRGTIME in FULL TF");
                 }
                 for (std::size_t pos = 0; pos < trg.payload_bytes.size(); pos += 8) {
-                    tf_triggers.emplace_back(read_le<std::uint32_t>(trg.payload_bytes, pos),
-                                             read_le<std::uint32_t>(trg.payload_bytes, pos + 4));
+                    tf_triggers_.emplace_back(read_le<std::uint32_t>(trg.payload_bytes, pos),
+                                              read_le<std::uint32_t>(trg.payload_bytes, pos + 4));
                 }
             });
             return;
@@ -879,10 +985,10 @@ GR_DETAIL_DEF void EventBuilder::process_full_tf(const RecordView& rec, EventBat
         if (v1 && stf_id != tf_id) {
             throw FormatException(ErrorCode::ParentIdMismatch, child.file_offset, "SUBTIME id mismatch in FULL TF");
         }
-        if (std::find(seen_fems.begin(), seen_fems.end(), fem_id) != seen_fems.end()) {
+        if (std::find(seen_fems_.begin(), seen_fems_.end(), fem_id) != seen_fems_.end()) {
             throw FormatException(ErrorCode::DuplicateFem, child.file_offset, "duplicate FEM in FULL TF");
         }
-        seen_fems.push_back(fem_id);
+        seen_fems_.push_back(fem_id);
         ObservedFemInfo& fstat = get_fem_stat(fem_id);
 
         auto ingest_hbf_words = [&](ByteSpan payload, std::uint64_t err_off, std::uint32_t fallback_idx) {
@@ -1001,19 +1107,19 @@ GR_DETAIL_DEF void EventBuilder::process_full_tf(const RecordView& rec, EventBat
         }
     });
 
-    if (seen_fems.size() != expected_sources) {
+    if (seen_fems_.size() != expected_sources) {
         throw FormatException(ErrorCode::SourceCountMismatch, rec.file_offset,
                               "FULL TF source count mismatch");
     }
 
-    if (!tf_triggers.empty()) {
-        summary_.trigger_words += tf_triggers.size();
+    if (!tf_triggers_.empty()) {
+        summary_.trigger_words += tf_triggers_.size();
         if (!opts_.full_hw_trigger && !opts_.full_hbf) {
             if (buckets.size() != 1) {
                 throw FormatException(ErrorCode::ConfigError, rec.file_offset,
                                       "ambiguous FLTLOGI trigger in multi-HBF FULL TF: specify full_trigger");
             }
-            buckets.front().filter_triggers = std::move(tf_triggers);
+            buckets.front().filter_triggers.assign(tf_triggers_.begin(), tf_triggers_.end());
         }
     }
     for (auto& bucket : buckets) {
@@ -1026,6 +1132,7 @@ GR_DETAIL_DEF void EventBuilder::process_full_tf(const RecordView& rec, EventBat
         if (any_missing_delim) {
             flush_full(out);
             emit_full_hbf(nullptr, *group.full, nullptr, out);
+            recycle_full_bucket(std::move(*group.full));
         } else {
             accept_group(hb, std::move(group), out);
         }
@@ -1036,7 +1143,7 @@ GR_DETAIL_DEF void EventBuilder::emit_full_hbf(const FullHbfBucket* prev,
                                                const FullHbfBucket& curr,
                                                const FullHbfBucket* next,
                                                EventBatch& out) {
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> triggers = curr.filter_triggers;
+    emit_triggers_.assign(curr.filter_triggers.begin(), curr.filter_triggers.end());
     if (opts_.full_hw_trigger) {
         const ParsedBoard* bptr = curr.find_board(opts_.full_hw_trigger->fem_id);
         if (bptr) {
@@ -1045,22 +1152,22 @@ GR_DETAIL_DEF void EventBuilder::emit_full_hbf(const FullHbfBucket* prev,
                     const std::uint32_t t4 = (h.fem_type == 5 || h.fem_type == 7 || h.fem_type == 2)
                                                  ? (h.raw_tdc >> 12)
                                                  : (h.raw_tdc >> 2);
-                    triggers.emplace_back(t4, 0xff000000u);
+                    emit_triggers_.emplace_back(t4, 0xff000000u);
                 }
             }
         }
     }
     const bool single = opts_.full_hbf;
-    if (single) triggers.emplace_back(0, 0);
-    if (triggers.empty()) return;
+    if (single) emit_triggers_.emplace_back(0, 0);
+    if (emit_triggers_.empty()) return;
 
     const FullHbfBucket* adj_prev = (prev && hb_delta_24(curr.hb_id, prev->hb_id) == 1) ? prev : nullptr;
     const FullHbfBucket* adj_next = (next && hb_delta_24(next->hb_id, curr.hb_id) == 1) ? next : nullptr;
     const FullHbfBucket* epochs[3] = {adj_prev, &curr, adj_next};
 
-    for (std::size_t idx = 0; idx < triggers.size(); ++idx) {
-        const std::uint32_t trg_tick = triggers[idx].first;
-        const std::uint32_t trg_type = triggers[idx].second;
+    for (std::size_t idx = 0; idx < emit_triggers_.size(); ++idx) {
+        const std::uint32_t trg_tick = emit_triggers_[idx].first;
+        const std::uint32_t trg_type = emit_triggers_[idx].second;
         const std::int64_t lo = static_cast<std::int64_t>(trg_tick) - opts_.before_ticks_4ns;
         const std::int64_t hi = static_cast<std::int64_t>(trg_tick) + opts_.after_ticks_4ns;
 

@@ -360,7 +360,7 @@ inline PipelineOptions make_xt_eval_pipeline_opts(const XtGenConfig& cfg) {
     popts.enable_clustering = true;
     popts.enable_tracking = true;
     popts.enable_spectrum = true;
-    popts.prune = OutputPruneOptions{};
+    popts.prune = OutputPruneOptions{true, true, true, false};
     return popts;
 }
 
@@ -499,6 +499,7 @@ GR_DETAIL_DEF XtCalibrationResult generate_and_evaluate_xt_streaming(
     prep_opts.enable_clustering = false;
     prep_opts.enable_tracking = false;
     prep_opts.enable_spectrum = false;
+    prep_opts.prune = OutputPruneOptions{true, true, false, false};
 
     // Split 80/20 deterministically on the global input ordinal before reconstruction.
     auto scan = [&](const auto& path, std::uint64_t& ordinal, bool holdout, auto consume) {
@@ -515,28 +516,51 @@ GR_DETAIL_DEF XtCalibrationResult generate_and_evaluate_xt_streaming(
         }, eb_opts, micro_batch_events);
     };
 
+    const PipelineOptions eval_opts = detail::xt_calib::make_xt_eval_pipeline_opts(cfg);
+    detail::xt_calib::HoldoutAccumulator base_acc;
+    std::uint64_t base_id = 0;
     std::uint64_t global_ev_p1 = 0;
     for (const auto& input_path : input_paths) {
         GrPipelineSession prep(baseline_calib, prep_opts);
-        const auto p1 = scan(input_path, global_ev_p1, false, [&](EventBatch& batch) {
-            prep.process_batch(batch);
-            for (std::size_t ev = 0; ev < batch.num_events(); ++ev) {
-                if (cfg.require_unique_reference && batch.reference_count[ev] != 1) continue;
-                for (const auto& ph : batch.event_plane_hits(ev)) {
-                    auto& diag = res.plane_diagnostics[ph.plane];
-                    if (ph.dt_ns < cfg.t_min_ns) { ++diag.underflow_hits; continue; }
-                    if (ph.dt_ns >= t_max) { ++diag.overflow_hits; continue; }
-                    const auto b = std::min<std::size_t>(
-                        cfg.num_bins - 1,
-                        static_cast<std::size_t>(std::floor((ph.dt_ns - cfg.t_min_ns) / cfg.bin_width_ns)));
-                    res.raw_histograms[ph.plane][b] += 1;
-                    ++diag.in_gate_hits;
-                    if (ph.wire >= 0 && static_cast<std::size_t>(ph.wire) < wire_counts[ph.plane].size()) {
-                        wire_counts[ph.plane][static_cast<std::size_t>(ph.wire)] += 1;
+        GrPipelineSession base(baseline_calib, eval_opts);
+        EventBatch fit_subset;
+        EventBatch holdout_subset;
+        const auto p1 = stream_event_batches(input_path, [&](EventBatch& input) {
+            fit_subset.clear_keep_capacity();
+            fit_subset.provenance = input.provenance;
+            holdout_subset.clear_keep_capacity();
+            holdout_subset.provenance = input.provenance;
+            for (std::size_t ev = 0; ev < input.num_events(); ++ev) {
+                if (global_ev_p1++ % 5 == 4) {
+                    detail::storage::copy_single_event(input, ev, input.event_index[ev], holdout_subset);
+                } else {
+                    detail::storage::copy_single_event(input, ev, input.event_index[ev], fit_subset);
+                }
+            }
+            if (fit_subset.num_events()) {
+                prep.process_batch(fit_subset);
+                for (std::size_t ev = 0; ev < fit_subset.num_events(); ++ev) {
+                    if (cfg.require_unique_reference && fit_subset.reference_count[ev] != 1) continue;
+                    for (const auto& ph : fit_subset.event_plane_hits(ev)) {
+                        auto& diag = res.plane_diagnostics[ph.plane];
+                        if (ph.dt_ns < cfg.t_min_ns) { ++diag.underflow_hits; continue; }
+                        if (ph.dt_ns >= t_max) { ++diag.overflow_hits; continue; }
+                        const auto b = std::min<std::size_t>(
+                            cfg.num_bins - 1,
+                            static_cast<std::size_t>(std::floor((ph.dt_ns - cfg.t_min_ns) / cfg.bin_width_ns)));
+                        res.raw_histograms[ph.plane][b] += 1;
+                        ++diag.in_gate_hits;
+                        if (ph.wire >= 0 && static_cast<std::size_t>(ph.wire) < wire_counts[ph.plane].size()) {
+                            wire_counts[ph.plane][static_cast<std::size_t>(ph.wire)] += 1;
+                        }
                     }
                 }
             }
-        });
+            if (holdout_subset.num_events()) {
+                base.process_batch(holdout_subset);
+                base_acc.ingest_analyzed_batch(holdout_subset, base_id, selected, eval_opts);
+            }
+        }, eb_opts, micro_batch_events);
         if (p1.container.run != 0) {
             if (res.source_run == 0) res.source_run = p1.container.run;
             if (std::find(res.source_runs.begin(), res.source_runs.end(), p1.container.run) ==
@@ -547,7 +571,6 @@ GR_DETAIL_DEF XtCalibrationResult generate_and_evaluate_xt_streaming(
     }
 
     detail::xt_calib::build_tables_from_histograms(res, wire_counts);
-    const PipelineOptions eval_opts = detail::xt_calib::make_xt_eval_pipeline_opts(cfg);
 
     // Optional Pass 1.5: O(1)-RAM residual iterative refinement on fit events.
     if (cfg.method == XtMethod::ResidualIterative) {
@@ -572,24 +595,17 @@ GR_DETAIL_DEF XtCalibrationResult generate_and_evaluate_xt_streaming(
         detail::xt_calib::apply_residual_correction(res, delta_sum, delta_cnt);
     }
 
-    // Pass 2: 20% holdout comparison starting from identical unmodified input.
-    detail::xt_calib::HoldoutAccumulator base_acc;
+    // Pass 2: 20% holdout candidate evaluation (baseline already accumulated in Pass 1).
     detail::xt_calib::HoldoutAccumulator cand_acc;
     DetectorCalib cand_calib = baseline_calib;
     cand_calib.drift_tables = res.tables;
     std::uint64_t ordinal = 0;
-    std::uint64_t base_id = 0;
     std::uint64_t cand_id = 0;
     for (const auto& path : input_paths) {
-        GrPipelineSession base(baseline_calib, eval_opts);
         GrPipelineSession cand(cand_calib, eval_opts);
-        EventBatch other;
         scan(path, ordinal, true, [&](EventBatch& batch) {
-            other = batch;
-            base.process_batch(batch);
-            cand.process_batch(other);
-            base_acc.ingest_analyzed_batch(batch, base_id, selected, eval_opts);
-            cand_acc.ingest_analyzed_batch(other, cand_id, selected, eval_opts);
+            cand.process_batch(batch);
+            cand_acc.ingest_analyzed_batch(batch, cand_id, selected, eval_opts);
         });
     }
     res.baseline_holdout = base_acc.finalize();

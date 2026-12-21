@@ -7,6 +7,7 @@
 #include "../pipeline.hpp"
 #include "../quality.hpp"
 #include "../storage.hpp"
+#include "chunk_workers.hpp"
 
 #include <algorithm>
 #include <array>
@@ -110,6 +111,8 @@ inline bool fit_plane_cluster(std::uint8_t plane,
     }
     if (suu == 0.0) return false;
 
+    const double inv_suu = 1.0 / suu;
+
     bool has_best = false;
     double best_chi2 = std::numeric_limits<double>::infinity();
     double best_slope = 0.0;
@@ -122,6 +125,36 @@ inline bool fit_plane_cluster(std::uint8_t plane,
     std::array<const PlaneHit*, 16> chosen{};
     std::array<double, 16> ys{};
     std::array<double, 16> ds{};
+
+    auto eval_mask = [&](unsigned mask) {
+        double y_sum = 0.0;
+        double suy = 0.0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const double d = ds[i];
+            ys[i] = ((mask >> i) & 1u) ? d : -d;
+            y_sum += ys[i];
+            suy += us[i] * ys[i];
+        }
+        const double y_mean = y_sum * inv_n;
+        const double slope = suy / suu;
+        double chi2 = 0.0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const double r = (ys[i] - y_mean) - slope * us[i];
+            chi2 += r * r;
+        }
+        const double tie_tol = 1e-12 * std::max(1.0, best_chi2);
+        if (!has_best || chi2 + tie_tol < best_chi2) {
+            has_best = true;
+            best_chi2 = chi2;
+            best_slope = slope;
+            best_y_mean = y_mean;
+            for (std::size_t i = 0; i < n; ++i) {
+                best_hit[i] = chosen[i]->event_hit_index;
+                best_dt[i] = chosen[i]->dt_ns;
+                best_signed_drift[i] = ys[i];
+            }
+        }
+    };
 
     for (;;) {
         bool all_finite = true;
@@ -136,32 +169,76 @@ inline bool fit_plane_cluster(std::uint8_t plane,
 
         if (all_finite) {
             const unsigned max_mask = 1u << (n - 1);
-            for (unsigned mask = 0; mask < max_mask; ++mask) {
+            if (n < 4) {
+                for (unsigned mask = 0; mask < max_mask; ++mask) {
+                    eval_mask(mask);
+                }
+            } else {
+                double sdd = 0.0;
                 double y_sum = 0.0;
                 double suy = 0.0;
                 for (std::size_t i = 0; i < n; ++i) {
                     const double d = ds[i];
-                    ys[i] = ((mask >> i) & 1u) ? d : -d;
-                    y_sum += ys[i];
-                    suy += us[i] * ys[i];
+                    sdd += d * d;
+                    y_sum -= d;
+                    suy -= us[i] * d;
                 }
-                const double y_mean = y_sum * inv_n;
-                const double slope = suy / suu;
-                double chi2 = 0.0;
-                for (std::size_t i = 0; i < n; ++i) {
-                    const double r = (ys[i] - y_mean) - slope * us[i];
-                    chi2 += r * r;
+                const double margin = 1e-7 * (1.0 + sdd);
+                double min_est = best_chi2;
+                struct Cand {
+                    unsigned mask;
+                    double est;
+                };
+                Cand cands[64];
+                std::size_t ncands = 0;
+                bool overflow = false;
+
+                unsigned mask = 0;
+                for (unsigned g = 0; g < max_mask; ++g) {
+                    if (g != 0) {
+                        const unsigned next_mask = g ^ (g >> 1);
+                        const unsigned b = static_cast<unsigned>(__builtin_ctz(g));
+                        const double delta = ((next_mask >> b) & 1u) ? (2.0 * ds[b]) : (-2.0 * ds[b]);
+                        y_sum += delta;
+                        suy += us[b] * delta;
+                        mask = next_mask;
+                    }
+                    const double y_mean = y_sum * inv_n;
+                    const double slope = suy * inv_suu;
+                    const double est = sdd - y_sum * y_mean - slope * suy;
+                    if (est < min_est) min_est = est;
+                    if (est <= min_est + margin) {
+                        if (ncands == 64) {
+                            std::size_t keep = 0;
+                            const double thresh = min_est + margin;
+                            for (std::size_t ci = 0; ci < ncands; ++ci) {
+                                if (cands[ci].est <= thresh) cands[keep++] = cands[ci];
+                            }
+                            ncands = keep;
+                            if (ncands == 64) {
+                                overflow = true;
+                                break;
+                            }
+                        }
+                        cands[ncands++] = Cand{mask, est};
+                    }
                 }
-                const double tie_tol = 1e-12 * std::max(1.0, best_chi2);
-                if (!has_best || chi2 + tie_tol < best_chi2) {
-                    has_best = true;
-                    best_chi2 = chi2;
-                    best_slope = slope;
-                    best_y_mean = y_mean;
-                    for (std::size_t i = 0; i < n; ++i) {
-                        best_hit[i] = chosen[i]->event_hit_index;
-                        best_dt[i] = chosen[i]->dt_ns;
-                        best_signed_drift[i] = ys[i];
+
+                if (overflow) {
+                    for (unsigned m = 0; m < max_mask; ++m) {
+                        eval_mask(m);
+                    }
+                } else {
+                    const double thresh = min_est + margin;
+                    std::size_t keep = 0;
+                    for (std::size_t ci = 0; ci < ncands; ++ci) {
+                        if (cands[ci].est <= thresh) cands[keep++] = cands[ci];
+                    }
+                    std::sort(cands, cands + keep, [](const Cand& a, const Cand& b) {
+                        return a.mask < b.mask;
+                    });
+                    for (std::size_t ci = 0; ci < keep; ++ci) {
+                        eval_mask(cands[ci].mask);
                     }
                 }
             }
@@ -577,9 +654,13 @@ GR_DETAIL_DEF Track build_focal_track(const std::array<const Cluster*, 4>& cs,
         ssr += diff * diff;
     }
 
-    const double tilt_rad = geom.beam_tilt_deg * detail_math::kDegToRad;
-    const double sine = std::sin(tilt_rad);
-    const double cosine = std::cos(tilt_rad);
+    double sine = geom.beam_tilt_sin;
+    double cosine = geom.beam_tilt_cos;
+    if (geom.cached_beam_tilt_deg != geom.beam_tilt_deg) {
+        const double tilt_rad = geom.beam_tilt_deg * detail_math::kDegToRad;
+        sine = std::sin(tilt_rad);
+        cosine = std::cos(tilt_rad);
+    }
     const double zd = cosine - ax * sine;
 
     Track trk{};
@@ -682,6 +763,34 @@ GR_DETAIL_DEF GrPipelineSession::GrPipelineSession(const DetectorCalib& calib, P
     }
     scratch_->rank_order.assign(max_id_cap, 0);
     scratch_->seen_id.assign(max_id_cap, 0);
+
+    std::array<int, 4> first_id{{-1, -1, -1, -1}};
+    std::array<bool, 4> multi_id{{false, false, false, false}};
+    for (const auto& row : calib_.fem_channels) {
+        for (const auto& entry : row) {
+            if (entry.group < 0 || entry.group >= 4) continue;
+            const auto gi = static_cast<std::size_t>(entry.group);
+            if (first_id[gi] < 0) {
+                first_id[gi] = entry.logical_id;
+            } else if (first_id[gi] != entry.logical_id) {
+                multi_id[gi] = true;
+            }
+        }
+    }
+    for (std::size_t g = 0; g < 4; ++g) {
+        group_single_id_[g] = !multi_id[g];
+    }
+}
+
+GR_DETAIL_DEF void GrPipelineSession::reset_batch_accumulators() {
+    provenance_.run = 0;
+    provenance_.start_unixtime = 0;
+    provenance_.run_comment.clear();
+    provenance_.source_identifier.clear();
+    provenance_.has_unverified_wiring = false;
+    provenance_.run_mismatch_overridden = false;
+    provenance_.stats = ReconStats{};
+    focal_x_spectrum_.zero();
 }
 
 GR_DETAIL_DEF void GrPipelineSession::verify_batch_runs(const EventBatch& batch) {
@@ -758,13 +867,19 @@ GR_DETAIL_DEF void GrPipelineSession::process_batch(EventBatch& batch) {
     auto& references = sc.references;
     auto& ev_clusters_by_plane = sc.ev_clusters_by_plane;
 
+    const bool prune_unused_groups = opts_.prune.prune_signals && !from_precalibrated_signals;
+    std::size_t logical_signal_count = 0;
+
     auto calibrate_group = [&](int g) {
         auto& vec = groups[static_cast<std::size_t>(g)];
         if (vec.empty()) return;
-        if (vec.size() > 1) {
+        if (vec.size() > 1 && !group_single_id_[static_cast<std::size_t>(g)]) {
             int rank = 0;
             int previous = -1;
             bool unordered = false;
+            int touched[64];
+            int n_touched = 0;
+            bool touched_overflow = false;
             for (const auto& h : vec) {
                 const auto uid = static_cast<std::size_t>(h.id);
                 if (uid >= seen_id.size()) {
@@ -774,6 +889,11 @@ GR_DETAIL_DEF void GrPipelineSession::process_batch(EventBatch& batch) {
                 if (!seen_id[uid]) {
                     seen_id[uid] = 1;
                     rank_order[uid] = rank++;
+                    if (n_touched < 64) {
+                        touched[n_touched++] = h.id;
+                    } else {
+                        touched_overflow = true;
+                    }
                 }
                 unordered |= (rank_order[uid] < previous);
                 previous = rank_order[uid];
@@ -784,7 +904,13 @@ GR_DETAIL_DEF void GrPipelineSession::process_batch(EventBatch& batch) {
                            rank_order[static_cast<std::size_t>(r.id)];
                 });
             }
-            for (const auto& h : vec) seen_id[static_cast<std::size_t>(h.id)] = 0;
+            if (!touched_overflow) {
+                for (int ti = 0; ti < n_touched; ++ti) {
+                    seen_id[static_cast<std::size_t>(touched[ti])] = 0;
+                }
+            } else {
+                for (const auto& h : vec) seen_id[static_cast<std::size_t>(h.id)] = 0;
+            }
         }
         if (!opts_.enable_time_calibration) return;
         const auto by_time = [](const detail::pipeline::WorkSignal& l,
@@ -819,6 +945,8 @@ GR_DETAIL_DEF void GrPipelineSession::process_batch(EventBatch& batch) {
         }
 
         for (auto& g : groups) g.clear();
+        std::size_t skipped_pla_att = 0;
+        std::size_t skipped_rf = 0;
 
         if (from_precalibrated_signals) {
             for (std::size_t si = pre_sig_offs[ev]; si < pre_sig_offs[ev + 1]; ++si) {
@@ -838,20 +966,44 @@ GR_DETAIL_DEF void GrPipelineSession::process_batch(EventBatch& batch) {
         } else {
             const std::size_t raw_base = batch.raw_hit_offsets[ev];
             const auto raw_span = batch.event_raw_hits(ev);
+            std::uint32_t last_fem_id = 0;
+            bool has_last_fem = false;
+            const std::array<ChannelMapEntry, 256>* last_fem_row = nullptr;
             for (std::size_t i = 0; i < raw_span.size(); ++i) {
                 const RawHit& rh = raw_span[i];
-                if (rh.word_tag != 0x0b || !rh.has_tot) continue;
-                const ChannelMapEntry* slot = calib_.lookup_channel(rh.fem_id, rh.channel);
-                if (!slot) continue;
-                groups[static_cast<std::size_t>(slot->group)].push_back(detail::pipeline::WorkSignal{
-                    slot->logical_id,
+                if (rh.word_tag != 0x0b || !rh.has_tot || rh.channel >= 256u) continue;
+                if (!has_last_fem || rh.fem_id != last_fem_id) {
+                    last_fem_id = rh.fem_id;
+                    has_last_fem = true;
+                    const int fslot = calib_.lookup_exact_fem_slot(rh.fem_id);
+                    last_fem_row = (fslot >= 0 && static_cast<std::size_t>(fslot) < calib_.fem_channels.size())
+                                       ? &calib_.fem_channels[static_cast<std::size_t>(fslot)]
+                                       : nullptr;
+                }
+                if (!last_fem_row) continue;
+                const auto& entry = (*last_fem_row)[rh.channel];
+                if (entry.group < 0) continue;
+                if (prune_unused_groups) {
+                    if (entry.group == static_cast<int>(SignalGroup::PlasticAttenuated)) {
+                        ++skipped_pla_att;
+                        continue;
+                    }
+                    if (entry.group == static_cast<int>(SignalGroup::Rf)) {
+                        ++skipped_rf;
+                        continue;
+                    }
+                }
+                groups[static_cast<std::size_t>(entry.group)].push_back(detail::pipeline::WorkSignal{
+                    entry.logical_id,
                     static_cast<double>(rh.raw_tdc),
                     static_cast<double>(rh.raw_tot),
                     static_cast<std::uint32_t>(raw_base + i)});
             }
 
             calibrate_group(static_cast<int>(SignalGroup::PlasticStraight));
-            calibrate_group(static_cast<int>(SignalGroup::PlasticAttenuated));
+            if (!prune_unused_groups) {
+                calibrate_group(static_cast<int>(SignalGroup::PlasticAttenuated));
+            }
             calibrate_group(static_cast<int>(SignalGroup::VdcChamber));
         }
 
@@ -889,9 +1041,11 @@ GR_DETAIL_DEF void GrPipelineSession::process_batch(EventBatch& batch) {
             }
 
             const std::size_t vdc_sig_base =
-                batch.signals.size() +
+                (opts_.prune.prune_signals ? logical_signal_count : batch.signals.size()) +
                 groups[static_cast<std::size_t>(SignalGroup::PlasticStraight)].size() +
-                groups[static_cast<std::size_t>(SignalGroup::PlasticAttenuated)].size();
+                (prune_unused_groups
+                     ? skipped_pla_att
+                     : groups[static_cast<std::size_t>(SignalGroup::PlasticAttenuated)].size());
 
             const auto& vdc_hits = groups[static_cast<std::size_t>(SignalGroup::VdcChamber)];
             const auto& starts = calib_.plane_wire_starts;
@@ -946,20 +1100,34 @@ GR_DETAIL_DEF void GrPipelineSession::process_batch(EventBatch& batch) {
             }
         }
 
-        if (!from_precalibrated_signals) {
+        if (!from_precalibrated_signals && !prune_unused_groups) {
             calibrate_group(static_cast<int>(SignalGroup::Rf));
         }
 
-        for (int g = 0; g < 4; ++g) {
-            const std::uint16_t cat = group_category(static_cast<SignalGroup>(g));
-            for (const auto& ws : groups[static_cast<std::size_t>(g)]) {
-                batch.signals.push_back(CalibratedSignal{
-                    cat,
-                    static_cast<std::int16_t>(ws.id),
-                    ws.t,
-                    ws.q,
-                    ws.raw_hit_offset});
-                st.mapped_signals += 1;
+        if (opts_.prune.prune_signals) {
+            const std::size_t ev_sig_count =
+                groups[static_cast<std::size_t>(SignalGroup::PlasticStraight)].size() +
+                (prune_unused_groups
+                     ? skipped_pla_att
+                     : groups[static_cast<std::size_t>(SignalGroup::PlasticAttenuated)].size()) +
+                groups[static_cast<std::size_t>(SignalGroup::VdcChamber)].size() +
+                (prune_unused_groups
+                     ? skipped_rf
+                     : groups[static_cast<std::size_t>(SignalGroup::Rf)].size());
+            st.mapped_signals += ev_sig_count;
+            logical_signal_count += ev_sig_count;
+        } else {
+            for (int g = 0; g < 4; ++g) {
+                const std::uint16_t cat = group_category(static_cast<SignalGroup>(g));
+                for (const auto& ws : groups[static_cast<std::size_t>(g)]) {
+                    batch.signals.push_back(CalibratedSignal{
+                        cat,
+                        static_cast<std::int16_t>(ws.id),
+                        ws.t,
+                        ws.q,
+                        ws.raw_hit_offset});
+                    st.mapped_signals += 1;
+                }
             }
         }
         batch.signal_offsets.push_back(batch.signals.size());
@@ -1125,22 +1293,109 @@ GR_DETAIL_DEF StreamingRunResult run_streaming_pipeline(
     std::size_t micro_batch_events,
     const std::function<void(const EventBatch&)>& on_micro_batch,
     bool allow_truncated_recovery) {
-    GrPipelineSession session(calib, pipe_opts);
+    const unsigned jobs = get_grd_jobs();
+    if (jobs <= 1) {
+        GrPipelineSession session(calib, pipe_opts);
+        const auto decoded = stream_event_batches(
+            input_path,
+            [&](EventBatch& batch) {
+                session.process_batch(batch);
+                if (on_micro_batch) on_micro_batch(batch);
+            },
+            builder_opts,
+            micro_batch_events,
+            allow_truncated_recovery);
+
+        StreamingRunResult res{};
+        res.container = decoded.container;
+        res.trigger_summary = decoded.trigger_summary;
+        res.provenance = session.provenance();
+        res.focal_x_spectrum = session.focal_x_spectrum();
+        return res;
+    }
+
+    struct PipelineJob {
+        EventBatch batch{};
+        std::unique_ptr<GrPipelineSession> session{};
+        void run() {
+            session->process_batch(batch);
+        }
+    };
+
+    detail::storage::OrderedChunks<PipelineJob> chunks(jobs);
+    RunProvenance agg_prov{};
+    agg_prov.calib_id = calib.calib_id;
+    FocalSpectrum1D agg_spec(pipe_opts.hist.focal_x_mm);
+
+    auto consume = [&](PipelineJob& job) {
+        const auto& jp = job.session->provenance();
+        if (agg_prov.run == 0 && jp.run != 0) agg_prov.run = jp.run;
+        if (agg_prov.start_unixtime == 0 && jp.start_unixtime != 0) {
+            agg_prov.start_unixtime = jp.start_unixtime;
+        }
+        if (agg_prov.run_comment.empty() && !jp.run_comment.empty()) {
+            agg_prov.run_comment = jp.run_comment;
+        }
+        if (!jp.source_identifier.empty()) {
+            agg_prov.source_identifier = jp.source_identifier;
+        }
+        agg_prov.has_unverified_wiring |= jp.has_unverified_wiring;
+        agg_prov.run_mismatch_overridden |= jp.run_mismatch_overridden;
+
+        auto& dst = agg_prov.stats;
+        const auto& src = jp.stats;
+        dst.input_events += src.input_events;
+        dst.empty_raw_events += src.empty_raw_events;
+        dst.trigger_matched_events += src.trigger_matched_events;
+        dst.window_complete_events += src.window_complete_events;
+        dst.unique_reference_events += src.unique_reference_events;
+        dst.multi_reference_events += src.multi_reference_events;
+        dst.no_reference_events += src.no_reference_events;
+        dst.total_raw_hits += src.total_raw_hits;
+        dst.mapped_signals += src.mapped_signals;
+        dst.gated_plane_hits += src.gated_plane_hits;
+        dst.out_of_range_drift_hits += src.out_of_range_drift_hits;
+        dst.total_clusters += src.total_clusters;
+        dst.reconstructed_tracks += src.reconstructed_tracks;
+        dst.good_fit_events += src.good_fit_events;
+        dst.rejected_non_unique_plane_tracks += src.rejected_non_unique_plane_tracks;
+        dst.rejected_ambiguous_seed_tracks += src.rejected_ambiguous_seed_tracks;
+        dst.focal_spectrum_entries += src.focal_spectrum_entries;
+
+        agg_spec.add_from(job.session->focal_x_spectrum());
+
+        if (on_micro_batch) {
+            job.batch.provenance = agg_prov;
+            job.batch.focal_x_spectrum = agg_spec;
+            on_micro_batch(job.batch);
+        }
+    };
+
     const auto decoded = stream_event_batches(
         input_path,
-        [&](EventBatch& batch) {
-            session.process_batch(batch);
-            if (on_micro_batch) on_micro_batch(batch);
+        [&](EventBatch& incoming_batch) {
+            chunks.push(
+                [&](PipelineJob& job) {
+                    if (!job.session) {
+                        job.session = std::make_unique<GrPipelineSession>(calib, pipe_opts);
+                    } else {
+                        job.session->reset_batch_accumulators();
+                    }
+                    job.batch.clear_keep_capacity();
+                    std::swap(job.batch, incoming_batch);
+                },
+                consume);
         },
         builder_opts,
         micro_batch_events,
         allow_truncated_recovery);
+    chunks.finish(consume);
 
     StreamingRunResult res{};
     res.container = decoded.container;
     res.trigger_summary = decoded.trigger_summary;
-    res.provenance = session.provenance();
-    res.focal_x_spectrum = session.focal_x_spectrum();
+    res.provenance = std::move(agg_prov);
+    res.focal_x_spectrum = std::move(agg_spec);
     return res;
 }
 

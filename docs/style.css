@@ -265,6 +265,8 @@ thead th {
     font-size: 0.89rem;
 }
 .nowrap { white-space: nowrap; }
+td code { white-space: nowrap; }
+td code.wrap { white-space: normal; overflow-wrap: break-word; }
 
 details {
     margin: 1.1rem 0 1.4rem;

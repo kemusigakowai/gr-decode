@@ -49,15 +49,15 @@
                     </thead>
                     <tbody>
                         <tr>
-                            <td><code>DecodedRun stream_event_batches(path, on_batch, builder_opts = {}, batch_size = 2048, allow_recovery = false)</code></td>
+                            <td><code class="wrap">DecodedRun stream_event_batches(path, on_batch, builder_opts = {}, batch_size = 2048, allow_recovery = false)</code></td>
                             <td><code>.dat</code>・<code>.grraw</code>・<code>.grd</code> を自動判別し、マイクロバッチ（<code>EventBatch&amp;</code>）単位で <code>on_batch</code> を同期呼び出しします。生データに切り出し設定を反映したいときは <code>gr::slicing_options(cfg.calib)</code> を渡します。</td>
                         </tr>
                         <tr>
-                            <td><code>DecodedRun for_each_raw_event(path, visit, builder_opts = {}, micro_batch_events = 2048, allow_truncated_recovery = false)</code></td>
-                            <td>1 イベントずつ生ヒット（<code>RawHit</code>）や観測基板情報を受け取ります（校正不要）。コールバックには <code>visit(const gr::EventBatch&amp; batch, std::size_t slot)</code> が渡されます（<code>EventView</code> ではないため、必要なら <code>gr::EventView{batch, slot}</code> を構築してください）。</td>
+                            <td><code class="wrap">DecodedRun for_each_raw_event(path, visit, builder_opts = {}, micro_batch_events = 2048, allow_truncated_recovery = false)</code></td>
+                            <td>1 イベントずつ生ヒット（<code>RawHit</code>）や観測基板情報を受け取ります（校正不要）。コールバックには <code class="wrap">visit(const gr::EventBatch&amp; batch, std::size_t slot)</code> が渡されます（<code>EventView</code> ではないため、必要なら <code>gr::EventView{batch, slot}</code> を構築してください）。</td>
                         </tr>
                         <tr>
-                            <td><code>GrdMetadata inspect_grd_file(path, allow_recovery = false)</code></td>
+                            <td><code class="wrap">GrdMetadata inspect_grd_file(path, allow_recovery = false)</code></td>
                             <td><code>.grd</code> のヘッダと末尾索引だけを読み、Run 番号・イベント数・切り出し条件・完全性を返します。</td>
                         </tr>
                         <tr>
@@ -69,7 +69,7 @@
                             <td>呼び出し元スレッドの <code>.grd</code> チャンク並列ワーカー数（<code>1..8</code>、既定 <code>1</code>）を設定します（<code>gr::core</code> リンク時に有効）。</td>
                         </tr>
                         <tr>
-                            <td><code>bool is_grd_file(const fs::path&amp; path)</code></td>
+                            <td><code class="wrap">bool is_grd_file(const fs::path&amp; path)</code></td>
                             <td>先頭マジックバイトから <code>GRD1</code> コンテナかどうかを判定します。</td>
                         </tr>
                     </tbody>

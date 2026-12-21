@@ -57,14 +57,14 @@
                             <td><code>TFile::Open("out.root")</code> → <code>tree-&gt;Draw("grx","good_fit")</code></td>
                         </tr>
                         <tr>
-                            <td><strong>2. Artemis 互換 ROOT</strong><br><code>gr-decode-artemis &lt;in&gt; out.root --profile ...</code></td>
+                            <td><strong>2. Artemis 互換 ROOT</strong><br><code class="wrap">gr-decode-artemis &lt;in&gt; out.root --profile ...</code></td>
                             <td>既存の Artemis 前提 ROOT マクロ・<code>TClonesArray</code> 解析コードの実行</td>
                             <td>あり（<code>TTree("tree")</code>、<code>TEventHeader</code>＋36 個の <code>TClonesArray</code>）</td>
                             <td>CERN ROOT（6.20 以降）＋ Artemis 共有ライブラリ（<code>libcatcore</code>・<code>libcatloop</code>・<code>libartcont</code>・<code>libartshare</code>）</td>
                             <td>Artemis 辞書を読み込んで <code>TFile::Open</code> → <code>tree-&gt;Draw("vdc_gr.GetX(400)")</code></td>
                         </tr>
                         <tr>
-                            <td><strong>3. オンラインヒストグラム ROOT</strong><br><code>gr-decode online ... --output out.root</code></td>
+                            <td><strong>3. オンラインヒストグラム ROOT</strong><br><code class="wrap">gr-decode online ... --output out.root</code></td>
                             <td>オンライン監視または <code>--replay</code> で投影したヒストグラム群の保存・確認</td>
                             <td>なし（<code>TH1</code> / <code>TH2</code> ヒストグラム群のみ）</td>
                             <td>素の CERN ROOT のみ</td>

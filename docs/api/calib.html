@@ -49,23 +49,23 @@
                     </thead>
                     <tbody>
                         <tr>
-                            <td><code>CalibConfig load_calib(const fs::path&amp; path)</code></td>
+                            <td><code class="wrap">CalibConfig load_calib(const fs::path&amp; path)</code></td>
                             <td><code>[detector]</code> の <code>vdc_id_offsets</code> が必要です。校正ディレクトリまたは <code>.conf</code> ファイルを読み込み、<code>DetectorCalib</code>・<code>PipelineOptions</code>・SHA-256 証明情報をまとめた <code>CalibConfig</code> を返します。</td>
                         </tr>
                         <tr>
-                            <td><code>DetectorCalib apply_xt_dir_to_calib(const DetectorCalib&amp; base, const fs::path&amp; xt_dir)</code></td>
+                            <td><code class="wrap">DetectorCalib apply_xt_dir_to_calib(const DetectorCalib&amp; base, const fs::path&amp; xt_dir)</code></td>
                             <td>読み込み済みの校正に対し、<code>xt_dir</code> 内の <code>x1.dat</code>〜<code>u2.dat</code> だけを差し替えたコピーを返します。</td>
                         </tr>
                         <tr>
-                            <td><code>ResolvedCalibPath resolve_calib_path(const fs::path&amp; cli_path = {})</code></td>
+                            <td><code class="wrap">ResolvedCalibPath resolve_calib_path(const fs::path&amp; cli_path = {})</code></td>
                             <td><code>cli_path</code> → 環境変数 <code>GR_CALIB</code> → <code>./calib.conf</code> → ユーザー既定設定 → 同梱の E616 既定校正（<code>$GR_DECODE_DATADIR/calib/e616</code>、<code>CalibSource::Bundled</code>）の順で校正パスを解決します。</td>
                         </tr>
                         <tr>
-                            <td><code>GrGeometry build_gr_geometry_from_yaml(const fs::path&amp; geom, const fs::path&amp; plane)</code></td>
+                            <td><code class="wrap">GrGeometry build_gr_geometry_from_yaml(const fs::path&amp; geom, const fs::path&amp; plane)</code></td>
                             <td><code>geometry.yaml</code> と <code>plane.yaml</code> を読み込みます。<code>plane.yaml</code> の 1 始まり <code>center</code> は 0 始まり <code>center_wire = center - 1.0</code> へ変換されます。</td>
                         </tr>
                         <tr>
-                            <td><code>void validate_pipeline_dependencies(const PipelineOptions&amp; opts)</code></td>
+                            <td><code class="wrap">void validate_pipeline_dependencies(const PipelineOptions&amp; opts)</code></td>
                             <td>段階フラグ（mapping / time / drift / clustering / tracking）の依存関係に矛盾がないか検証し、不正なら <code>std::invalid_argument</code> を送出します。</td>
                         </tr>
                     </tbody>

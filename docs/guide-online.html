@@ -83,7 +83,7 @@ gr-decode online --endpoint tcp://HOST:PORT --port 5956 --workdir /path/to/artem
                     <tbody>
                         <tr>
                             <td>起動コマンド</td>
-                            <td><code>gr-decode online</code><br><code>gr-decode online --artemis tcp://HOST:PORT</code><br><code>gr-decode online --endpoint tcp://HOST:PORT</code></td>
+                            <td><code>gr-decode online</code><br><code class="wrap">gr-decode online --artemis tcp://HOST:PORT</code><br><code class="wrap">gr-decode online --endpoint tcp://HOST:PORT</code></td>
                             <td><code>gr-decode online tcp://HOST:PORT</code></td>
                         </tr>
                         <tr>
@@ -128,7 +128,7 @@ gr-decode online --endpoint tcp://HOST:PORT --port 5956 --workdir /path/to/artem
                         </tr>
                         <tr>
                             <td>オフライン再生</td>
-                            <td>対応（<code>--replay &lt;file&gt; --output &lt;new.hist.root&gt;</code>）</td>
+                            <td>対応（<code class="wrap">--replay &lt;file&gt; --output &lt;new.hist.root&gt;</code>）</td>
                             <td>非対応（通常の <code>gr-decode convert</code> を使用）</td>
                         </tr>
                     </tbody>
@@ -246,7 +246,7 @@ source ./install/bin/thisgrdecode.sh</code></pre>
                     </thead>
                     <tbody>
                         <tr>
-                            <td>Redis に接続できない / <code>Use --endpoint or install redis-cli.</code></td>
+                            <td>Redis に接続できない / <code class="wrap">Use --endpoint or install redis-cli.</code></td>
                             <td><code>redis-cli</code> が <code>PATH</code> にないか、<code>vmeserver1:6379</code> へ到達できません。<code>REDIS_CLI</code>・<code>E593_REDIS_HOST</code>・<code>E593_REDIS_PORT</code> を確認するか、<code>--endpoint tcp://HOST:PORT</code> で直接接続してください。</td>
                         </tr>
                         <tr>
@@ -254,7 +254,7 @@ source ./install/bin/thisgrdecode.sh</code></pre>
                             <td>Redis の DB 0 に <code>*GR_FS*dqm*0</code> キーが未登録です。配信側の起動を確認するか、既知の配信先を <code>--endpoint</code> で指定してください。</td>
                         </tr>
                         <tr>
-                            <td><code>Ambiguous GR_FS/dqm/0. Specify --endpoint.</code></td>
+                            <td><code class="wrap">Ambiguous GR_FS/dqm/0. Specify --endpoint.</code></td>
                             <td>Redis 上に <code>*GR_FS*dqm*0</code> に一致するキーが複数存在します。使用する配信先を <code>--endpoint tcp://HOST:PORT</code> で明示してください。</td>
                         </tr>
                         <tr>
@@ -271,14 +271,14 @@ source ./install/bin/thisgrdecode.sh</code></pre>
                         </tr>
                         <tr>
                             <td>Artemis の共有ライブラリが見つからない</td>
-                            <td>ビルドと互換の <code>ROOTSYS</code>・<code>TARTSYS</code> を設定し、<code>source /path/to/install/bin/thisgrdecode.sh</code> を実行してください。追加の依存先は <code>GR_DECODE_LIBRARY_PATH</code> に指定します。</td>
+                            <td>ビルドと互換の <code>ROOTSYS</code>・<code>TARTSYS</code> を設定し、<code class="wrap">source /path/to/install/bin/thisgrdecode.sh</code> を実行してください。追加の依存先は <code>GR_DECODE_LIBRARY_PATH</code> に指定します。</td>
                         </tr>
                         <tr>
-                            <td><code>E593 requires --workdir or ART_WORKDIR with hist/gr projections</code> / <code>cannot load ...</code></td>
+                            <td><code class="wrap">E593 requires --workdir or ART_WORKDIR with hist/gr projections</code> / <code>cannot load ...</code></td>
                             <td><code>--workdir</code>（または <code>ART_WORKDIR</code>）配下に <code>hist/gr/basic.hist.yaml</code>・<code>hist/gr/correlations.hist.yaml</code> や include 先 YAML がありません。正しい Artemis ユーザーディレクトリを指定してください。</td>
                         </tr>
                         <tr>
-                            <td><code>missing required [detector] vdc_id_offsets</code></td>
+                            <td><code class="wrap">missing required [detector] vdc_id_offsets</code></td>
                             <td><code>calib.conf</code> の <code>[detector]</code> に <code>vdc_id_offsets</code> がありません。<a href="guide-config.html#vdc-id-offsets">VDC 通し ID 設定</a>を参照して追記してください。</td>
                         </tr>
                         <tr>

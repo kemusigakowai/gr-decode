@@ -118,17 +118,17 @@ g++ -O2 -std=c++17 -ffp-contract=off -Iinclude my_analysis.cpp -lzstd -o my_anal
                         </tr>
                         <tr>
                             <td>単一ヘッダ生成</td>
-                            <td><code>python3 scripts/single_header.py -o gr_decode.hpp</code></td>
+                            <td><code class="wrap">python3 scripts/single_header.py -o gr_decode.hpp</code></td>
                             <td>1 ファイルだけ別プロジェクトへコピーして使えます。</td>
                         </tr>
                         <tr>
                             <td>CMake ヘッダオンリー</td>
-                            <td><code>find_package(gr_decode CONFIG REQUIRED)</code><br><code>target_link_libraries(app PRIVATE gr::header_only)</code></td>
+                            <td><code class="wrap">find_package(gr_decode CONFIG REQUIRED)</code><br><code class="wrap">target_link_libraries(app PRIVATE gr::header_only)</code></td>
                             <td><code>include/</code> と <code>zstd</code>・<code>-ffp-contract=off</code> を自動で設定します。</td>
                         </tr>
                         <tr>
                             <td>CMake 静的ライブラリ</td>
-                            <td><code>target_link_libraries(app PRIVATE gr::core)</code></td>
+                            <td><code class="wrap">target_link_libraries(app PRIVATE gr::core)</code></td>
                             <td>並列 <code>.grd</code> 処理（<code>gr::set_grd_jobs(4)</code>）が有効になります。<code>gr::core</code> 側の <code>GR_COMPILED_LIB=1</code> により、<code>&lt;gr/decode.hpp&gt;</code> をインクルードしても ODR 衝突は起きません。</td>
                         </tr>
                     </tbody>

@@ -223,7 +223,7 @@ FWHM [keV]:  127.79 +/- 5.39  (at 34.60 keV/mm)</code></pre>
                             <tr><td class="nowrap"><code>--thx &lt;min:max&gt;</code></td><td>継承（既定 <code>-45:45</code>）</td><td>水平角度 <code>grthx</code> のゲート範囲 [deg]</td></tr>
                             <tr><td class="nowrap"><code>--y &lt;min:max&gt;</code></td><td>継承（既定 <code>-1000:1000</code>）</td><td>Y 投影位置 <code>gry + Z*tan(grthy)</code> のゲート範囲 [mm]（距離 <code>Z</code> は <code>y_proj_z_mm</code> を使用）</td></tr>
                             <tr><td class="nowrap"><code>--x &lt;min:max&gt;</code></td><td><code>-600:600</code>（または <code>focal_x_mm</code>）</td><td>ピーク探索および <code>--auto-corr</code> の対象範囲 [mm]</td></tr>
-                            <tr><td class="nowrap"><code>--corr &lt;c1,c2&gt;</code></td><td><code>0,0</code></td><td>1 次・2 次角度収差の補正係数 <code>X_corr = grx + c1*grthx + c2*grthx^2</code> [mm/deg, mm/deg²]（<code>--auto-corr</code> と併用不可）</td></tr>
+                            <tr><td class="nowrap"><code>--corr &lt;c1,c2&gt;</code></td><td><code>0,0</code></td><td>1 次・2 次角度収差の補正係数 <code class="wrap">X_corr = grx + c1*grthx + c2*grthx^2</code> [mm/deg, mm/deg²]（<code>--auto-corr</code> と併用不可）</td></tr>
                             <tr><td class="nowrap"><code>--auto-corr</code></td><td>オフ</td><td>指定 X 範囲内の主ピーク周辺から最適な <code>(c1, c2)</code> を自動で求める</td></tr>
                             <tr><td class="nowrap"><code>--holdout</code></td><td>オフ</td><td>5 イベントごとの 1 件（20%）だけで分解能を評価する（<code>--auto-corr</code> 併用時は残りの 80% で補正係数を推定）</td></tr>
                             <tr><td class="nowrap"><code>--kev-per-mm &lt;val&gt;</code></td><td>継承（既定 <code>34.6</code>）</td><td>焦点面の換算係数 [keV/mm]（<code>FWHM = 2.35 × σ × keV/mm</code>）</td></tr>
@@ -295,7 +295,7 @@ gr-decode online --replay &lt;in&gt; --output &lt;new.hist.root&gt; [--calib &lt
                     </thead>
                     <tbody>
                         <tr>
-                            <td><code>missing required [detector] vdc_id_offsets</code></td>
+                            <td><code class="wrap">missing required [detector] vdc_id_offsets</code></td>
                             <td><code>calib.conf</code> の <code>[detector]</code> に <code>vdc_id_offsets</code>（例：<code>0, 192, 400, 592</code>）が記述されていません。<a href="guide-config.html#vdc-id-offsets">VDC ワイヤ番号と通し ID</a> を参照して追記してください。</td>
                         </tr>
                         <tr>
@@ -307,7 +307,7 @@ gr-decode online --replay &lt;in&gt; --output &lt;new.hist.root&gt; [--calib &lt
                             <td>X–t 表の範囲を外れたヒットが 1% を超えています。<code>--xt</code> の指定や <code>calib.conf</code> の <code>vdc_dt_ns</code> を確認してください。</td>
                         </tr>
                         <tr>
-                            <td><code>FULL TimeFrame(s) ... -&gt; 0 events emitted</code></td>
+                            <td><code class="wrap">FULL TimeFrame(s) ... -&gt; 0 events emitted</code></td>
                             <td>無トリガー（<code>FULL</code>）形式のデータです。警告文に示される FEM と ch（または <code>hbf</code>）を <code>calib.conf</code> の <code>full_trigger</code> に設定してください。</td>
                         </tr>
                         <tr>

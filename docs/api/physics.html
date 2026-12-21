@@ -87,23 +87,23 @@ gr::for_each_event(<span class="st">"run8027.dat"</span>, cfg, [&amp;](gr::Event
                             <td>バッチ単位でマッピング〜飛跡再構成をインプレース実行します。決定論的・イベント独立で、内部スクラッチバッファを再利用します。</td>
                         </tr>
                         <tr>
-                            <td><code>const Track* select_best_track(Span&lt;const Track&gt;)</code></td>
+                            <td><code class="wrap">const Track* select_best_track(Span&lt;const Track&gt;)</code></td>
                             <td><code>track_id == 1</code> かつ <code>ssr</code> 最小（同点は先着）の代表飛跡を返します。</td>
                         </tr>
                         <tr>
-                            <td><code>PlasticSummary compute_plastic_summary(Span&lt;const CalibratedSignal&gt;, const DetectorCalib&amp;)</code></td>
+                            <td><code class="wrap">PlasticSummary compute_plastic_summary(Span&lt;const CalibratedSignal&gt;, const DetectorCalib&amp;)</code></td>
                             <td>PS1..PS3 直結・減衰の左右同時計数ペアと、一意な基準時刻に最も近い RF 時刻差を 1 パスで集計します。</td>
                         </tr>
                         <tr>
-                            <td><code>clusterize_plane(plane, plane_hits, opts, out_clusters, out_members, member_base_offset = 0)</code></td>
+                            <td><code class="wrap">clusterize_plane(plane, plane_hits, opts, out_clusters, out_members, member_base_offset = 0)</code></td>
                             <td>1 面分の <code>PlaneHit</code> から中心化最小二乗法でクラスタを生成します。</td>
                         </tr>
                         <tr>
-                            <td><code>Track build_focal_track(clusters[4], labels[4], indices[4], calib, opts)</code></td>
+                            <td><code class="wrap">Track build_focal_track(clusters[4], labels[4], indices[4], calib, opts)</code></td>
                             <td>4 面のクラスタから焦点面飛跡（<code>x_mm</code>・<code>y_mm</code>・<code>a_slope</code>・<code>b_slope</code>・非クランプ <code>ssr</code>・運動量）を計算します。</td>
                         </tr>
                         <tr>
-                            <td><code>run_streaming_pipeline(input_path, calib, builder_opts, pipe_opts, micro_batch_events = 2048, on_micro_batch = {}, allow_truncated_recovery = false)</code></td>
+                            <td><code class="wrap">run_streaming_pipeline(input_path, calib, builder_opts, pipe_opts, micro_batch_events = 2048, on_micro_batch = {}, allow_truncated_recovery = false)</code></td>
                             <td>Layer 2 の <code>stream_event_batches</code> と <code>GrPipelineSession</code> を結合して実行し、<code>StreamingRunResult</code> を返します。</td>
                         </tr>
                     </tbody>

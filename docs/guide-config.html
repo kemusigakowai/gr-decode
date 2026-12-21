@@ -271,7 +271,7 @@ map = alt/vdc_test.map        <span class="co"># /data/calib/ の中       → /
                         <tr>
                             <td class="nowrap"><code>fems</code></td>
                             <td>GR 10 台</td>
-                            <td>使用する FEM の ID と種別を <code>&lt;id&gt;:&lt;type&gt;</code> のカンマ区切りで指定します（<code>6</code> = LR-TDC、<code>5</code> = HR-TDC）。連番は <code>&lt;開始&gt;-&lt;終了&gt;:&lt;type&gt;</code> と書けます。既定は <code>0xc0a802a0-0xc0a802a8:6, 0xc0a802a9:5</code>。</td>
+                            <td>使用する FEM の ID と種別を <code>&lt;id&gt;:&lt;type&gt;</code> のカンマ区切りで指定します（<code>6</code> = LR-TDC、<code>5</code> = HR-TDC）。連番は <code>&lt;開始&gt;-&lt;終了&gt;:&lt;type&gt;</code> と書けます。既定は <code class="wrap">0xc0a802a0-0xc0a802a8:6, 0xc0a802a9:5</code>。</td>
                         </tr>
                         <tr>
                             <td class="nowrap"><code>hbf_order</code></td>
@@ -375,7 +375,7 @@ map = alt/vdc_test.map        <span class="co"># /data/calib/ の中       → /
                         <tr>
                             <td class="nowrap"><code>y_proj_z_mm</code></td>
                             <td><code>0.0</code></td>
-                            <td>Y ゲート <code>y_min &lt; gry + Z*tan(grthy) &lt; y_max</code> に使う距離 <code>Z</code> [mm]。</td>
+                            <td>Y ゲート <code class="wrap">y_min &lt; gry + Z*tan(grthy) &lt; y_max</code> に使う距離 <code>Z</code> [mm]。</td>
                         </tr>
                         <tr>
                             <td class="nowrap"><code>y_gate_mm</code></td>
@@ -390,7 +390,7 @@ map = alt/vdc_test.map        <span class="co"># /data/calib/ の中       → /
                         <tr>
                             <td class="nowrap"><code>focal_dispersion_mm_per_pct</code></td>
                             <td><code>218.51</code></td>
-                            <td>焦点面 <code>grx</code> 軸沿いの運動量分散 <code>dx_FP / dδ</code> [mm/%]（<code>grp_rela [%] = grx / focal_dispersion_mm_per_pct</code>、既定値 <code>218.51 = 154.51 × √2</code>）。非ゼロであれば負値も指定できます（面角度 180° の配置では <code>-218.51</code>）。</td>
+                            <td>焦点面 <code>grx</code> 軸沿いの運動量分散 <code>dx_FP / dδ</code> [mm/%]（<code class="wrap">grp_rela [%] = grx / focal_dispersion_mm_per_pct</code>、既定値 <code>218.51 = 154.51 × √2</code>）。非ゼロであれば負値も指定できます（面角度 180° の配置では <code>-218.51</code>）。</td>
                         </tr>
                         <tr>
                             <td class="nowrap"><code>central_momentum_mev_c</code></td>

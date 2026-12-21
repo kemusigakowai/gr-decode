@@ -220,7 +220,7 @@ gr-decode config set-calib /path/to/calib/</code></pre>
                         </tr>
                         <tr>
                             <td>最小構成（ROOT・ZeroMQ を使わない）</td>
-                            <td><code>-DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF</code></td>
+                            <td><code class="nowrap">-DGR_ENABLE_ROOT=OFF</code> <code class="nowrap">-DGR_ENABLE_ONLINE=OFF</code></td>
                         </tr>
                     </tbody>
                 </table>
@@ -265,36 +265,36 @@ gr-decode config</code></pre>
                 <div class="table-wrap">
                     <table>
                         <thead>
-                            <tr><th>構成</th><th>主な CMake 指定</th><th>必要なライブラリ・ツール</th><th>利用可能な機能</th></tr>
+                            <tr><th>構成</th><th>主な CMake オプション</th><th>必要なライブラリ・ツール</th><th>利用可能な機能</th></tr>
                         </thead>
                         <tbody>
                             <tr>
                                 <td>1. 最小構成</td>
-                                <td><code>-DGR_ENABLE_ROOT=OFF -DGR_ENABLE_ONLINE=OFF</code></td>
+                                <td><code class="nowrap">-DGR_ENABLE_ROOT=OFF</code><br><code class="nowrap">-DGR_ENABLE_ONLINE=OFF</code></td>
                                 <td>C++17、Threads、<code>Zstandard</code>（<code>libzstd</code>）</td>
                                 <td><code>.dat/.grraw → .grd → .bld</code>、<code>inspect</code>、<code>xt</code>、<code>config</code>、C++17 API（Layers 1–3）</td>
                             </tr>
                             <tr>
                                 <td>2. ROOT 対応構成</td>
-                                <td>（既定 <code>AUTO</code> または <code>-DGR_ENABLE_ROOT=ON</code>）</td>
+                                <td>既定（<code>AUTO</code>）<br>または <code class="nowrap">-DGR_ENABLE_ROOT=ON</code></td>
                                 <td>上記 ＋ CERN ROOT（Core/RIO/Tree/Hist/MathCore/Gpad/Graf）</td>
                                 <td>上記 ＋ 統一 <code>.root</code> 出力、<code>eval</code>（収差補正・図出力）</td>
                             </tr>
                             <tr>
                                 <td>3. ZeroMQ オンライン構成</td>
-                                <td>（既定 <code>AUTO</code> または <code>-DGR_ENABLE_ONLINE=ON</code>）</td>
+                                <td>既定（<code>AUTO</code>）<br>または <code class="nowrap">-DGR_ENABLE_ONLINE=ON</code></td>
                                 <td>最小構成 ＋ <code>ZeroMQ</code>（<code>libzmq</code>）</td>
                                 <td>上記 ＋ 軽量オンラインモニター（<code>gr-decode online tcp://HOST:PORT</code>・<code>--save</code>）</td>
                             </tr>
                             <tr>
                                 <td>4. Artemis 互換 ROOT 出力構成</td>
-                                <td><code>-DGR_ENABLE_ARTEMIS=ON</code></td>
+                                <td><code class="nowrap">-DGR_ENABLE_ARTEMIS=ON</code></td>
                                 <td>ROOT 対応構成 ＋ <code>TARTSYS</code>（Artemis: <code>artshare</code>・<code>artcont</code>・<code>catloop</code>・<code>catcore</code>）</td>
                                 <td>上記 ＋ <code>gr-decode-artemis</code>（全 37 ブランチ Artemis 互換 <code>.root</code> 出力）</td>
                             </tr>
                             <tr>
                                 <td>5. Artemis オンライン含むフル構成</td>
-                                <td><code>-DGR_ENABLE_ARTEMIS=ON</code>（Linux + ROOT/ZeroMQ/Artemis 全導入環境）</td>
+                                <td><code class="nowrap">-DGR_ENABLE_ARTEMIS=ON</code><br>（Linux・全依存導入環境）</td>
                                 <td>上記すべて ＋ Linux ＋ ROOT <code>RHTTP</code>・<code>TreePlayer</code> ＋ Artemis <code>arthist</code>（<code>TTreeProjection.h</code>）＋ 実行時 <code>ART_WORKDIR</code>（自動取得時は Bash・<code>redis-cli</code>・<code>timeout</code>）</td>
                                 <td>全機能 ＋ <code>gr-decode-artemis-online</code>（<code>gr-decode online</code> による E593 JSROOT 監視・<code>--replay</code>）</td>
                             </tr>

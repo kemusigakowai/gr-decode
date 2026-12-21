@@ -24,7 +24,7 @@ body {
     font: 15.5px/1.85 system-ui, -apple-system, "Segoe UI", "Hiragino Kaku Gothic ProN",
         "Noto Sans JP", "Yu Gothic UI", sans-serif;
     -webkit-font-smoothing: antialiased;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
 }
 
 a { color: var(--link); text-underline-offset: 0.2em; }
